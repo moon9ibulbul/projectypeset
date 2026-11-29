@@ -10045,12 +10045,14 @@ class EditorActivity : AppCompatActivity() {
             checkBoxes["Concave Downward"]?.isEnabled = !concaveDisabled
             checkBoxes["Concave Downward"]?.alpha = if (concaveDisabled) 0.5f else 1.0f
 
-            // Flag / Flip Flag
-            val flagDisabled = hasZigZag
+            // Flag / Flip Flag (mutually exclusive: the active one greys out the other)
+            val flagConflict = hasZigZag
+            val flagDisabled = flagConflict || hasFlipFlag
+            val flipFlagDisabled = flagConflict || hasFlag
             checkBoxes["Flag"]?.isEnabled = !flagDisabled
             checkBoxes["Flag"]?.alpha = if (flagDisabled) 0.5f else 1.0f
-            checkBoxes["Flip Flag"]?.isEnabled = !flagDisabled
-            checkBoxes["Flip Flag"]?.alpha = if (flagDisabled) 0.5f else 1.0f
+            checkBoxes["Flip Flag"]?.isEnabled = !flipFlagDisabled
+            checkBoxes["Flip Flag"]?.alpha = if (flipFlagDisabled) 0.5f else 1.0f
 
             // Sliders UI
             slidersLayout.removeAllViews()
