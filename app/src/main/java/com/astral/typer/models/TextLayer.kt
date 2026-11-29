@@ -2224,7 +2224,7 @@ class TextLayer(
             it == TextEffectType.INK_BLEED ||
             it == TextEffectType.CHROMATIC_ABERRATION_2
         }
-        val useHardwareTransformEffects = hasTransform && hasHardwareShaderEffect && canvas.isHardwareAccelerated
+        val applyEffectsAfterTransform = hasTransform && activeEffects.isNotEmpty() && canvas.isHardwareAccelerated
 
         val prevShadowRadius = shadowRadius
         val prevShadowDx = shadowDx
@@ -2247,7 +2247,7 @@ class TextLayer(
         )
 
         try {
-            if (useHardwareTransformEffects) {
+            if (applyEffectsAfterTransform) {
                 val drawTransformed = { targetCanvas: Canvas ->
                     if (isWarpActive) {
                         if (_warpMesh != null) {
