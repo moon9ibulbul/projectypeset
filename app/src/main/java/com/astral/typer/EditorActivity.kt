@@ -4910,14 +4910,6 @@ class EditorActivity : AppCompatActivity() {
             val filename = "$name.$ext"
             val mimeType = "image/$ext"
 
-            val contentValues = android.content.ContentValues().apply {
-                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
-                put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeType)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
-                }
-            }
-
             // Export raster image (PNG, JPG, WEBP)
             val bitmap = canvasView.renderToBitmap(scale) // Upscaled resolution - Main Thread
 
@@ -4928,20 +4920,52 @@ class EditorActivity : AppCompatActivity() {
             }
 
             lifecycleScope.launch(Dispatchers.IO) {
+                var exported = false
                 try {
-                    val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                    if (uri != null) {
-                        contentResolver.openOutputStream(uri).use { stream ->
-                            if (stream != null) {
-                                bitmap.compress(compressFormat, quality, stream)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        val contentValues = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
+                            put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeType)
+                            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
+                        }
+                        val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                        if (uri != null) {
+                            contentResolver.openOutputStream(uri).use { stream ->
+                                if (stream != null) {
+                                    bitmap.compress(compressFormat, quality, stream)
+                                    exported = true
+                                }
                             }
                         }
-                        withContext(Dispatchers.Main) {
+                    } else {
+                        // Pre-Q MediaStore ignores DISPLAY_NAME on insert and generates a
+                        // millisecond timestamp name instead, so write the file directly and index it.
+                        val picturesDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
+                        if (picturesDir != null) {
+                            if (!picturesDir.exists()) picturesDir.mkdirs()
+                            var target = java.io.File(picturesDir, filename)
+                            var copyIndex = 1
+                            while (target.exists()) {
+                                target = java.io.File(picturesDir, "$name (${copyIndex++}).$ext")
+                            }
+                            java.io.FileOutputStream(target).use { stream ->
+                                bitmap.compress(compressFormat, quality, stream)
+                            }
+                            android.media.MediaScannerConnection.scanFile(
+                                this@EditorActivity,
+                                arrayOf(target.absolutePath),
+                                arrayOf(mimeType),
+                                null
+                            )
+                            exported = true
+                        }
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        if (exported) {
                             Toast.makeText(this@EditorActivity, "File Exported!", Toast.LENGTH_SHORT).show()
                             binding.saveSidebar.root.visibility = View.GONE
-                        }
-                    } else {
-                        withContext(Dispatchers.Main) {
+                        } else {
                             Toast.makeText(this@EditorActivity, "Failed to create file", Toast.LENGTH_SHORT).show()
                         }
                     }
