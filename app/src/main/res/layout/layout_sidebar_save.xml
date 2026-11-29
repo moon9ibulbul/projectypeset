@@ -238,15 +238,22 @@
                         android:gravity="center"
                         android:paddingVertical="8dp">
 
-                        <ImageView
+                        <TextView
                             android:id="@+id/btnLoadRaw"
                             android:layout_width="0dp"
                             android:layout_height="48dp"
                             android:layout_weight="1"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_raw"
+                            android:paddingHorizontal="10dp"
+                            android:gravity="center"
+                            android:text="RAW"
+                            android:textColor="?attr/appIconTint"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:letterSpacing="0.12"
+                            android:drawableStart="@drawable/ic_raw"
+                            android:drawablePadding="5dp"
+                            android:drawableTint="?attr/appIconTint"
                             android:background="@drawable/bg_button_dynamic"
-                            app:tint="?attr/appIconTint"
                             android:clickable="true"
                             android:focusable="true"
                             android:contentDescription="Load RAW"

@@ -46,6 +46,7 @@ class TextLayer(
     var transformSizeMultiplier: Float = 1f
     var transformAngleMultiplier: Float = 1f
     var transformDotsMultiplier: Float = 0.4f
+    var flagIntensity: Float = 1f
 
     var text: SpannableStringBuilder
         get() = _text
@@ -673,6 +674,7 @@ class TextLayer(
         result = 31 * result + transformSizeMultiplier.hashCode()
         result = 31 * result + transformAngleMultiplier.hashCode()
         result = 31 * result + transformDotsMultiplier.hashCode()
+        result = 31 * result + flagIntensity.hashCode()
         result = 31 * result + w.hashCode()
         result = 31 * result + ch.hashCode()
         result = 31 * result + pad.hashCode()
@@ -1315,6 +1317,7 @@ class TextLayer(
         newLayer.transformSizeMultiplier = this.transformSizeMultiplier
         newLayer.transformAngleMultiplier = this.transformAngleMultiplier
         newLayer.transformDotsMultiplier = this.transformDotsMultiplier
+        newLayer.flagIntensity = this.flagIntensity
         newLayer.text = SpannableStringBuilder(this.text)
         newLayer.fontSize = this.fontSize
         newLayer.typeface = this.typeface
@@ -1506,6 +1509,33 @@ class TextLayer(
         newLayer.reflectionWavelengthStart = this.reflectionWavelengthStart
         newLayer.reflectionWavelengthEnd = this.reflectionWavelengthEnd
         newLayer.reflectionBlur = this.reflectionBlur
+
+        // Bevel & Emboss
+        newLayer.bevelDepth = this.bevelDepth
+        newLayer.bevelAngle = this.bevelAngle
+        newLayer.bevelHighlightAlpha = this.bevelHighlightAlpha
+        newLayer.bevelShadowAlpha = this.bevelShadowAlpha
+        newLayer.bevelSoftness = this.bevelSoftness
+
+        // 3D Block Extrude
+        newLayer.extrudeDepth = this.extrudeDepth
+        newLayer.extrudeAngle = this.extrudeAngle
+        newLayer.extrudeColor = this.extrudeColor
+        newLayer.extrudeOutlineColor = this.extrudeOutlineColor
+        newLayer.extrudeOutlineWidth = this.extrudeOutlineWidth
+
+        // Ink Bleed
+        newLayer.inkBleedIntensity = this.inkBleedIntensity
+        newLayer.inkBleedRoughness = this.inkBleedRoughness
+        newLayer.inkBleedSeed = this.inkBleedSeed
+
+        // Blur & Gradient strength
+        newLayer.gradientStrength = this.gradientStrength
+        newLayer.isGradientBlur = this.isGradientBlur
+        newLayer.blurLeft = this.blurLeft
+        newLayer.blurRight = this.blurRight
+        newLayer.blurAngle = this.blurAngle
+        newLayer.silhouetteColor = this.silhouetteColor
 
         // Zoom Blur
         newLayer.zoomBlurCenterX = this.zoomBlurCenterX
@@ -1767,6 +1797,7 @@ class TextLayer(
             val hasConvex = transformTypes.contains("Convex Upward")
             val hasConcave = transformTypes.contains("Concave Downward")
             val hasFlag = transformTypes.contains("Flag")
+            val hasFlipFlag = transformTypes.contains("Flip Flag")
             val hasDots = transformTypes.contains("Centered Double/Triple Dots")
 
             for (i in 0 until len) {
@@ -1789,7 +1820,10 @@ class TextLayer(
                     if (hasZigZag) {
                         shiftY = if (i % 2 == 0) -fontSize * 0.3f else fontSize * 0.3f
                     } else if (hasFlag) {
-                        shiftY = Math.sin(progress * Math.PI * 2.0).toFloat() * (fontSize * 0.2f)
+                        shiftY = Math.sin(progress * Math.PI * 2.0).toFloat() * (fontSize * 0.2f * flagIntensity)
+                    } else if (hasFlipFlag) {
+                        // Same wave, opposite direction
+                        shiftY = -Math.sin(progress * Math.PI * 2.0).toFloat() * (fontSize * 0.2f * flagIntensity)
                     } else if (hasConvex) {
                         // Parabola pointing down (middle is higher)
                         val x = progress * 2f - 1f // -1 to 1

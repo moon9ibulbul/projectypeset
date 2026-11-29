@@ -300,7 +300,8 @@ object ProjectManager {
         val transformTypes: Set<String>? = null,
         val transformSizeMultiplier: Float? = null,
         val transformAngleMultiplier: Float? = null,
-        val transformDotsMultiplier: Float? = null
+        val transformDotsMultiplier: Float? = null,
+        val flagIntensity: Float? = null
     )
 
     data class SessionInfo(
@@ -700,7 +701,8 @@ object ProjectManager {
                         transformTypes = layer.transformTypes,
                         transformSizeMultiplier = layer.transformSizeMultiplier,
                         transformAngleMultiplier = layer.transformAngleMultiplier,
-                        transformDotsMultiplier = layer.transformDotsMultiplier
+                        transformDotsMultiplier = layer.transformDotsMultiplier,
+                        flagIntensity = layer.flagIntensity
                     ))
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
@@ -1536,6 +1538,7 @@ object ProjectManager {
             model.transformSizeMultiplier?.let { layer.transformSizeMultiplier = it }
             model.transformAngleMultiplier?.let { layer.transformAngleMultiplier = it }
             model.transformDotsMultiplier?.let { layer.transformDotsMultiplier = it }
+            model.flagIntensity?.let { layer.flagIntensity = it }
             model.fontSize?.let { layer.fontSize = it }
             layer.fontPath = model.fontPath
             val appInstance = TyperApplication.instance
@@ -3610,7 +3613,8 @@ object ProjectManager {
                         transformTypes = layer.transformTypes,
                         transformSizeMultiplier = layer.transformSizeMultiplier,
                         transformAngleMultiplier = layer.transformAngleMultiplier,
-                        transformDotsMultiplier = layer.transformDotsMultiplier
+                        transformDotsMultiplier = layer.transformDotsMultiplier,
+                        flagIntensity = layer.flagIntensity
                     ))
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null

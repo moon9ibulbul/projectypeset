@@ -3468,6 +3468,21 @@ class ShapeLayer(
         newLayer.inkBleedRoughness = inkBleedRoughness
         newLayer.inkBleedSeed = inkBleedSeed
 
+        // Decay & Gradient strength
+        newLayer.decayIntensity = decayIntensity
+        newLayer.decayFadingLevel = decayFadingLevel
+        newLayer.gradientStrength = gradientStrength
+
+        // Highlight
+        newLayer.highlightCornerRadius = highlightCornerRadius
+        newLayer.highlightPaddingTop = highlightPaddingTop
+        newLayer.highlightPaddingRight = highlightPaddingRight
+        newLayer.highlightPaddingBottom = highlightPaddingBottom
+        newLayer.highlightPaddingLeft = highlightPaddingLeft
+
+        newLayer.silhouetteColor = silhouetteColor
+        newLayer.selectedWarpIndex = selectedWarpIndex
+
         return newLayer
     }
 
