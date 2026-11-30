@@ -13,6 +13,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
+import com.astral.typer.utils.BlendUtils
 import kotlin.math.ceil
 
 class ImageLayer(
@@ -350,17 +351,8 @@ class ImageLayer(
         val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         layerPaint.alpha = if (isOpacityGradient) 255 else opacity
 
-        val mode = when(blendMode) {
-             "OVERLAY" -> PorterDuff.Mode.OVERLAY
-             "ADD" -> PorterDuff.Mode.ADD
-             "MULTIPLY" -> PorterDuff.Mode.MULTIPLY
-             "SCREEN" -> PorterDuff.Mode.SCREEN
-             "DARKEN" -> PorterDuff.Mode.DARKEN
-             "LIGHTEN" -> PorterDuff.Mode.LIGHTEN
-             else -> PorterDuff.Mode.SRC_OVER
-        }
         if (blendMode != "NORMAL") {
-            layerPaint.xfermode = PorterDuffXfermode(mode)
+            BlendUtils.applyBlendMode(layerPaint, blendMode)
         }
 
         // We use dummy padding since ImageLayer currently doesn't support effects like neon/stroke etc. in its drawContent,

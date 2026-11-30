@@ -15,6 +15,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import com.astral.typer.TyperApplication
+import com.astral.typer.utils.BlendUtils
 
 class BrushTile(val tileX: Int, val tileY: Int, var bitmap: Bitmap, var canvas: Canvas)
 
@@ -869,17 +870,9 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
         val dy = -h / 2f
 
         // Draw with blending and opacity
-        val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            alpha = opacity
-            xfermode = when (this@BrushLayer.blendMode) {
-                "OVERLAY" -> PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
-                "ADD" -> PorterDuffXfermode(PorterDuff.Mode.ADD)
-                "MULTIPLY" -> PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
-                "SCREEN" -> PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-                "DARKEN" -> PorterDuffXfermode(PorterDuff.Mode.DARKEN)
-                "LIGHTEN" -> PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
-                else -> null
-            }
+        val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = opacity }
+        if (blendMode != "NORMAL") {
+            BlendUtils.applyBlendMode(layerPaint, blendMode)
         }
 
         val pad = calculatePadding()
