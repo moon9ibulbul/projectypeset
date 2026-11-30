@@ -171,6 +171,20 @@ class SettingsActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        val spinnerStyleGridColumns = findViewById<Spinner>(R.id.spinnerStyleGridColumns)
+        val styleGridValues = intArrayOf(3, 4, 5)
+        val styleGridAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, styleGridValues.map { "$it Columns" })
+        styleGridAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerStyleGridColumns.adapter = styleGridAdapter
+        val savedStyleGrid = settingsPrefs.getInt("style_grid_columns", 3)
+        spinnerStyleGridColumns.setSelection(styleGridValues.indexOf(savedStyleGrid).let { if (it >= 0) it else 0 })
+        spinnerStyleGridColumns.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                settingsPrefs.edit().putInt("style_grid_columns", styleGridValues[position]).apply()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         val cbDisableSnap = findViewById<CheckBox>(R.id.cbDisableSnap)
         cbDisableSnap.isChecked = settingsPrefs.getBoolean("disable_snap_to_center", false)
         cbDisableSnap.setOnCheckedChangeListener { _, isChecked ->

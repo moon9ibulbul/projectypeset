@@ -5157,6 +5157,9 @@ class EditorActivity : AppCompatActivity() {
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL // Changed to Vertical to stack slider and buttons
             gravity = Gravity.CENTER
+            // Consume touches on empty toolbar areas so they never fall through to the canvas below
+            isClickable = true
+            isFocusable = true
             // Add background as requested
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#80000000")) // 50% opacity black
@@ -6159,6 +6162,7 @@ class EditorActivity : AppCompatActivity() {
         style.transformSizeMultiplier?.let { layer.transformSizeMultiplier = it }
         style.transformAngleMultiplier?.let { layer.transformAngleMultiplier = it }
         style.transformDotsMultiplier?.let { layer.transformDotsMultiplier = it }
+        style.flagIntensity?.let { layer.flagIntensity = it }
         layer.isBold = style.isBold
         layer.isItalic = style.isItalic
         layer.isUnderline = style.isUnderline
@@ -6390,7 +6394,8 @@ class EditorActivity : AppCompatActivity() {
             })
         } else {
             val recyclerView = androidx.recyclerview.widget.RecyclerView(this).apply {
-                layoutManager = androidx.recyclerview.widget.GridLayoutManager(this@EditorActivity, 3)
+                val styleGridColumns = getSharedPreferences("settings_prefs", MODE_PRIVATE).getInt("style_grid_columns", 3)
+                layoutManager = androidx.recyclerview.widget.GridLayoutManager(this@EditorActivity, styleGridColumns)
                 setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
                 clipToPadding = false
                 layoutParams = LinearLayout.LayoutParams(
@@ -9994,6 +9999,7 @@ class EditorActivity : AppCompatActivity() {
             "Convex Upward",
             "Concave Downward",
             "Flag",
+            "Flip Flag",
             "Centered Double/Triple Dots"
         )
 
@@ -10011,6 +10017,7 @@ class EditorActivity : AppCompatActivity() {
             val hasConvex = layer.transformTypes.contains("Convex Upward")
             val hasConcave = layer.transformTypes.contains("Concave Downward")
             val hasFlag = layer.transformTypes.contains("Flag")
+            val hasFlipFlag = layer.transformTypes.contains("Flip Flag")
             val hasDots = layer.transformTypes.contains("Centered Double/Triple Dots")
 
             // Bigger to Smaller
@@ -10024,24 +10031,28 @@ class EditorActivity : AppCompatActivity() {
             checkBoxes["Smaller to Bigger"]?.alpha = if (s2bDisabled) 0.5f else 1.0f
 
             // Zig-Zag
-            val zigZagDisabled = hasFlag
+            val zigZagDisabled = hasFlag || hasFlipFlag
             checkBoxes["Zig-Zag"]?.isEnabled = !zigZagDisabled
             checkBoxes["Zig-Zag"]?.alpha = if (zigZagDisabled) 0.5f else 1.0f
 
             // Convex Upward
-            val convexDisabled = hasConcave || hasZigZag || hasFlag
+            val convexDisabled = hasConcave || hasZigZag || hasFlag || hasFlipFlag
             checkBoxes["Convex Upward"]?.isEnabled = !convexDisabled
             checkBoxes["Convex Upward"]?.alpha = if (convexDisabled) 0.5f else 1.0f
 
             // Concave Downward
-            val concaveDisabled = hasConvex || hasZigZag || hasFlag
+            val concaveDisabled = hasConvex || hasZigZag || hasFlag || hasFlipFlag
             checkBoxes["Concave Downward"]?.isEnabled = !concaveDisabled
             checkBoxes["Concave Downward"]?.alpha = if (concaveDisabled) 0.5f else 1.0f
 
-            // Flag
-            val flagDisabled = hasZigZag
+            // Flag / Flip Flag (mutually exclusive: the active one greys out the other)
+            val flagConflict = hasZigZag
+            val flagDisabled = flagConflict || hasFlipFlag
+            val flipFlagDisabled = flagConflict || hasFlag
             checkBoxes["Flag"]?.isEnabled = !flagDisabled
             checkBoxes["Flag"]?.alpha = if (flagDisabled) 0.5f else 1.0f
+            checkBoxes["Flip Flag"]?.isEnabled = !flipFlagDisabled
+            checkBoxes["Flip Flag"]?.alpha = if (flipFlagDisabled) 0.5f else 1.0f
 
             // Sliders UI
             slidersLayout.removeAllViews()
@@ -10100,6 +10111,25 @@ class EditorActivity : AppCompatActivity() {
                 slidersLayout.addView(s4)
             }
 
+            if (hasFlag || hasFlipFlag) {
+                val flagPct = (layer.flagIntensity * 100).toInt()
+                val s5 = createSlider("Flag Intensity: $flagPct%", flagPct, 300) { v ->
+                    layer.flagIntensity = v / 100f
+                    canvasView.invalidate()
+                }
+                val tv5 = s5.findViewWithTag<TextView>("SLIDER_LABEL")
+                s5.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        layer.flagIntensity = p / 100f
+                        tv5?.text = "Flag Intensity: $p%"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                slidersLayout.addView(s5)
+            }
+
 
         }
 
@@ -10135,6 +10165,8 @@ class EditorActivity : AppCompatActivity() {
                                 checkBoxes["Concave Downward"]?.isChecked = false
                                 layer.transformTypes.remove("Flag")
                                 checkBoxes["Flag"]?.isChecked = false
+                                layer.transformTypes.remove("Flip Flag")
+                                checkBoxes["Flip Flag"]?.isChecked = false
                             }
                             "Convex Upward" -> {
                                 layer.transformTypes.remove("Concave Downward")
@@ -10143,6 +10175,8 @@ class EditorActivity : AppCompatActivity() {
                                 checkBoxes["Zig-Zag"]?.isChecked = false
                                 layer.transformTypes.remove("Flag")
                                 checkBoxes["Flag"]?.isChecked = false
+                                layer.transformTypes.remove("Flip Flag")
+                                checkBoxes["Flip Flag"]?.isChecked = false
                             }
                             "Concave Downward" -> {
                                 layer.transformTypes.remove("Convex Upward")
@@ -10151,6 +10185,8 @@ class EditorActivity : AppCompatActivity() {
                                 checkBoxes["Zig-Zag"]?.isChecked = false
                                 layer.transformTypes.remove("Flag")
                                 checkBoxes["Flag"]?.isChecked = false
+                                layer.transformTypes.remove("Flip Flag")
+                                checkBoxes["Flip Flag"]?.isChecked = false
                             }
                             "Flag" -> {
                                 layer.transformTypes.remove("Zig-Zag")
@@ -10159,6 +10195,18 @@ class EditorActivity : AppCompatActivity() {
                                 checkBoxes["Convex Upward"]?.isChecked = false
                                 layer.transformTypes.remove("Concave Downward")
                                 checkBoxes["Concave Downward"]?.isChecked = false
+                                layer.transformTypes.remove("Flip Flag")
+                                checkBoxes["Flip Flag"]?.isChecked = false
+                            }
+                            "Flip Flag" -> {
+                                layer.transformTypes.remove("Zig-Zag")
+                                checkBoxes["Zig-Zag"]?.isChecked = false
+                                layer.transformTypes.remove("Convex Upward")
+                                checkBoxes["Convex Upward"]?.isChecked = false
+                                layer.transformTypes.remove("Concave Downward")
+                                checkBoxes["Concave Downward"]?.isChecked = false
+                                layer.transformTypes.remove("Flag")
+                                checkBoxes["Flag"]?.isChecked = false
                             }
 
                         }

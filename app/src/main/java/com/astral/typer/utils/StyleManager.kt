@@ -393,6 +393,7 @@ object StyleManager {
         val transformSizeMultiplier: Float? = null,
         val transformAngleMultiplier: Float? = null,
         val transformDotsMultiplier: Float? = null,
+        val flagIntensity: Float? = null,
         val chromaticAngle: Float? = 0f,
         val chromaticBlur: Float? = 8f,
         val multiGradientColors: List<Int>? = null,
@@ -589,6 +590,7 @@ object StyleManager {
             transformSizeMultiplier = l.transformSizeMultiplier,
             transformAngleMultiplier = l.transformAngleMultiplier,
             transformDotsMultiplier = l.transformDotsMultiplier,
+            flagIntensity = l.flagIntensity,
             chromaticAngle = l.chromaticAngle,
             chromaticBlur = l.chromaticBlur,
             multiGradientColors = l.multiGradientColors.toList(),
@@ -629,6 +631,7 @@ object StyleManager {
         m.transformSizeMultiplier?.let { l.transformSizeMultiplier = it }
         m.transformAngleMultiplier?.let { l.transformAngleMultiplier = it }
         m.transformDotsMultiplier?.let { l.transformDotsMultiplier = it }
+        m.flagIntensity?.let { l.flagIntensity = it }
         l.name = m.name ?: "Style"
 
         // Resolve Typeface from fontPath to ensure custom fonts are loaded
