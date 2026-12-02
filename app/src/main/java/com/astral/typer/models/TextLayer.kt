@@ -1,5 +1,6 @@
 package com.astral.typer.models
 
+import com.astral.typer.utils.BlendUtils
 import com.astral.typer.utils.CustomTypefaceSpan
 import com.astral.typer.utils.LetterSpacingSpan
 import com.astral.typer.utils.StrokeSpan
@@ -2167,17 +2168,8 @@ class TextLayer(
         val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         layerPaint.alpha = if (isOpacityGradient) 255 else opacity
 
-        val mode = when(blendMode) {
-             "OVERLAY" -> PorterDuff.Mode.OVERLAY
-             "ADD" -> PorterDuff.Mode.ADD
-             "MULTIPLY" -> PorterDuff.Mode.MULTIPLY
-             "SCREEN" -> PorterDuff.Mode.SCREEN
-             "DARKEN" -> PorterDuff.Mode.DARKEN
-             "LIGHTEN" -> PorterDuff.Mode.LIGHTEN
-             else -> PorterDuff.Mode.SRC_OVER
-        }
         if (blendMode != "NORMAL") {
-            layerPaint.xfermode = PorterDuffXfermode(mode)
+            BlendUtils.applyBlendMode(layerPaint, blendMode)
         }
 
         val pad = calculatePadding()
