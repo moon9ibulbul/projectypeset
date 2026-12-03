@@ -124,6 +124,7 @@ object ProjectManager {
         val isJustified: Boolean? = null,
         val letterSpacing: Float? = null,
         val lineSpacing: Float? = null,
+        val textWeight: Float? = null,
         val boxWidth: Float? = null,
 
         // Shadow
@@ -546,6 +547,7 @@ object ProjectManager {
                         isJustified = layer.isJustified,
                         letterSpacing = layer.letterSpacing,
                         lineSpacing = layer.lineSpacing,
+                        textWeight = layer.textWeight,
                         boxWidth = layer.boxWidth,
 
                         shadowColor = layer.shadowColor, shadowRadius = layer.shadowRadius, shadowDx = layer.shadowDx, shadowDy = layer.shadowDy,
@@ -1563,6 +1565,7 @@ object ProjectManager {
             model.isJustified?.let { layer.isJustified = it }
             model.letterSpacing?.let { layer.letterSpacing = it }
             model.lineSpacing?.let { layer.lineSpacing = it }
+            model.textWeight?.let { layer.textWeight = it }
             layer.boxWidth = model.boxWidth
 
             model.shadowColor?.let { layer.shadowColor = it }
@@ -3472,6 +3475,7 @@ object ProjectManager {
                         isJustified = layer.isJustified,
                         letterSpacing = layer.letterSpacing,
                         lineSpacing = layer.lineSpacing,
+                        textWeight = layer.textWeight,
                         boxWidth = layer.boxWidth,
 
                         shadowColor = layer.shadowColor, shadowRadius = layer.shadowRadius, shadowDx = layer.shadowDx, shadowDy = layer.shadowDy,

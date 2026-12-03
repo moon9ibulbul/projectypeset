@@ -255,6 +255,7 @@ object StyleManager {
         val isGradientShadow: Boolean,
         val letterSpacing: Float,
         val lineSpacing: Float,
+        val textWeight: Float = 0f,
         // Motion Shadow
         val isMotionShadow: Boolean,
         val isMotionShadowTwoWay: Boolean = true,
@@ -484,6 +485,7 @@ object StyleManager {
             isGradientShadow = l.isGradientShadow,
             letterSpacing = l.letterSpacing,
             lineSpacing = l.lineSpacing,
+            textWeight = l.textWeight,
             isMotionShadow = l.isMotionShadow,
             isMotionShadowTwoWay = l.isMotionShadowTwoWay,
             motionAngle = l.motionShadowAngle,
@@ -688,6 +690,7 @@ object StyleManager {
 
         l.letterSpacing = m.letterSpacing
         l.lineSpacing = m.lineSpacing
+        l.textWeight = m.textWeight
 
         l.isMotionShadow = m.isMotionShadow
         l.isMotionShadowTwoWay = m.isMotionShadowTwoWay

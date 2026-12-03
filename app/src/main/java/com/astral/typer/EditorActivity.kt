@@ -704,6 +704,7 @@ class EditorActivity : AppCompatActivity() {
                     layer.tripleStrokeWidth = style.tripleStrokeWidth ?: 0f
                     layer.letterSpacing = style.letterSpacing
                     layer.lineSpacing = style.lineSpacing
+                    layer.textWeight = style.textWeight
 
                     // Formatting
                     layer.textAlign = if (style.textAlign >= 0 && style.textAlign < Layout.Alignment.values().size)
@@ -6713,6 +6714,7 @@ class EditorActivity : AppCompatActivity() {
         // Spacing
         layer.letterSpacing = style.letterSpacing
         layer.lineSpacing = style.lineSpacing
+        layer.textWeight = style.textWeight
 
         layer.isPerspective = style.isPerspective
         layer.perspectivePoints = style.perspectivePoints?.clone()
@@ -11140,6 +11142,101 @@ class EditorActivity : AppCompatActivity() {
             addView(rotateControl)
         }
         layout.addView(row2)
+
+        // Row 3: Weight Slider (manipulates font thickness & thinness regardless of font support)
+        fun formatWeightLabel(w: Int): String {
+            val sign = if (w > 0) "+" else ""
+            return "Weight: $sign$w"
+        }
+
+        val weightWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(0, dpToPx(4), 0, dpToPx(2))
+        }
+
+        val initialWeightInt = layer.textWeight.toInt().coerceIn(-100, 100)
+        val tvWeightLabel = TextView(this).apply {
+            text = formatWeightLabel(initialWeightInt)
+            textSize = 12f
+            setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+            tag = "VAL_TEXT_WEIGHT"
+        }
+
+        val weightRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val sbWeight = SeekBar(this).apply {
+            max = 200 // 0..200 -> -100..+100 (center = 100 -> 0)
+            progress = initialWeightInt + 100
+            tag = "SLIDER_TEXT_WEIGHT"
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    val weightVal = (p - 100).coerceIn(-100, 100)
+                    layer.textWeight = weightVal.toFloat()
+                    tvWeightLabel.text = formatWeightLabel(weightVal)
+                    canvasView.invalidate()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {
+                    canvasView.isSliderInteracting = true
+                }
+                override fun onStopTrackingTouch(s: SeekBar?) {
+                    canvasView.isSliderInteracting = false
+                    canvasView.invalidate()
+                }
+            })
+        }
+
+        tvWeightLabel.setOnClickListener {
+            sbWeight.progress = 100
+        }
+
+        val btnWeightMinus = TextView(this).apply {
+            text = "−"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+            background = androidx.core.content.ContextCompat.getDrawable(this@EditorActivity, R.drawable.bg_button_dynamic)
+            val btnSize = dpToPx(28)
+            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+            setOnClickListener {
+                if (sbWeight.progress > 0) {
+                    sbWeight.progress -= 1
+                }
+            }
+        }
+
+        val btnWeightPlus = TextView(this).apply {
+            text = "+"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+            background = androidx.core.content.ContextCompat.getDrawable(this@EditorActivity, R.drawable.bg_button_dynamic)
+            val btnSize = dpToPx(28)
+            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+            setOnClickListener {
+                if (sbWeight.progress < sbWeight.max) {
+                    sbWeight.progress += 1
+                }
+            }
+        }
+
+        weightRow.addView(btnWeightMinus)
+        weightRow.addView(sbWeight)
+        weightRow.addView(btnWeightPlus)
+        weightWrap.addView(tvWeightLabel)
+        weightWrap.addView(weightRow)
+        layout.addView(weightWrap)
 
         return layout
     }

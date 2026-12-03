@@ -117,9 +117,20 @@ class TextLayer(
     var reshapeCachedForWidth: Float? = null
     var isJustified: Boolean = false
 
-    // Spacing
+    // Spacing & Weight
     var letterSpacing: Float = 0f
     var lineSpacing: Float = 0f
+    // Manipulated font weight: -100f (thinner) to +100f (thicker), 0f = normal
+    var textWeight: Float = 0f
+
+    fun getTextWeightStrokePx(): Float {
+        if (textWeight == 0f) return 0f
+        return if (textWeight > 0f) {
+            fontSize * (textWeight / 100f) * 0.12f
+        } else {
+            fontSize * (textWeight / 100f) * 0.08f
+        }
+    }
 
     // Shadow
     override var shadowColor: Int = Color.GRAY
@@ -718,6 +729,7 @@ class TextLayer(
         result = 31 * result + isJustified.hashCode()
         result = 31 * result + letterSpacing.hashCode()
         result = 31 * result + lineSpacing.hashCode()
+        result = 31 * result + textWeight.hashCode()
         result = 31 * result + shadowColor
         result = 31 * result + shadowRadius.hashCode()
         result = 31 * result + shadowDx.hashCode()
@@ -1377,6 +1389,7 @@ class TextLayer(
         newLayer.isJustified = this.isJustified
         newLayer.letterSpacing = this.letterSpacing
         newLayer.lineSpacing = this.lineSpacing
+        newLayer.textWeight = this.textWeight
 
         newLayer.isSelected = this.isSelected
         newLayer.opacity = this.opacity
@@ -1773,7 +1786,8 @@ class TextLayer(
                 0f
             }
         } ?: 0f
-        var p = Math.max(strokeWidthToUse, maxSpanStroke) + doubleStrokeWidthToUse + tripleStrokeWidthToUse
+        val weightExpansion = kotlin.math.max(0f, getTextWeightStrokePx())
+        var p = Math.max(strokeWidthToUse, maxSpanStroke) + doubleStrokeWidthToUse + tripleStrokeWidthToUse + weightExpansion
         val shadowPadding = shadowRadius + shadowThickness / 2f + Math.max(Math.abs(shadowDx), Math.abs(shadowDy))
         p = Math.max(p, shadowPadding)
         if (isMotionShadow) p = Math.max(p, motionShadowDistance + 20f)
@@ -3946,10 +3960,16 @@ class TextLayer(
         }
 
 
-        fun drawLayoutSafe(canvas: android.graphics.Canvas, suppressBg: Boolean, suppressFg: Boolean = false) {
+        fun drawLayoutSafe(
+            canvas: android.graphics.Canvas,
+            suppressBg: Boolean,
+            suppressFg: Boolean = false,
+            suppressStrokeSpan: Boolean = false
+        ) {
             val spannable = layout.text as? android.text.Spannable
             val bgSpans = if (suppressBg) spannable?.getSpans(0, spannable.length, android.text.style.BackgroundColorSpan::class.java) else null
             val fgSpans = if (suppressFg) spannable?.getSpans(0, spannable.length, android.text.style.ForegroundColorSpan::class.java) else null
+            val strokeSpans = if (suppressStrokeSpan) spannable?.getSpans(0, spannable.length, StrokeSpan::class.java) else null
 
             val bgSpanData = if (bgSpans != null && bgSpans.isNotEmpty()) {
                 val data = bgSpans.map { it to Pair(spannable!!.getSpanStart(it), spannable.getSpanEnd(it)) }
@@ -3963,11 +3983,105 @@ class TextLayer(
                 data
             } else null
 
+            val strokeSpanData = if (strokeSpans != null && strokeSpans.isNotEmpty()) {
+                val data = strokeSpans.map { it to Pair(spannable!!.getSpanStart(it), spannable.getSpanEnd(it)) }
+                strokeSpans.forEach { spannable!!.removeSpan(it) }
+                data
+            } else null
+
             try {
                 layout.draw(canvas)
             } finally {
+                strokeSpanData?.forEach { spannable!!.setSpan(it.first, it.second.first, it.second.second, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 fgSpanData?.forEach { spannable!!.setSpan(it.first, it.second.first, it.second.second, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 bgSpanData?.forEach { spannable!!.setSpan(it.first, it.second.first, it.second.second, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            }
+        }
+
+        val weightPx = getTextWeightStrokePx()
+
+        fun drawErosionCut(targetCanvas: Canvas, erosionWidth: Float) {
+            val prevStyle = paint.style
+            val prevStrokeWidth = paint.strokeWidth
+            val prevJoin = paint.strokeJoin
+            val prevCap = paint.strokeCap
+            val prevShader = paint.shader
+            val prevColor = paint.color
+            val prevAlpha = paint.alpha
+            val prevMaskFilter = paint.maskFilter
+            val prevPathEffect = paint.pathEffect
+            val prevXfermode = paint.xfermode
+            try {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = erosionWidth
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.shader = null
+                paint.color = Color.BLACK
+                paint.alpha = 255
+                paint.maskFilter = null
+                paint.pathEffect = null
+                paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                drawLayoutSafe(targetCanvas, true, suppressFg = true, suppressStrokeSpan = true)
+            } finally {
+                paint.style = prevStyle
+                paint.strokeWidth = prevStrokeWidth
+                paint.strokeJoin = prevJoin
+                paint.strokeCap = prevCap
+                paint.shader = prevShader
+                paint.color = prevColor
+                paint.alpha = prevAlpha
+                paint.maskFilter = prevMaskFilter
+                paint.pathEffect = prevPathEffect
+                paint.xfermode = prevXfermode
+            }
+        }
+
+        fun drawWeightedPass(
+            targetCanvas: Canvas,
+            netWidth: Float,
+            preferStrokeOnlyWhenZeroWeight: Boolean,
+            suppressBg: Boolean,
+            suppressFg: Boolean = false,
+            drawTail: Boolean = true
+        ) {
+            if (netWidth > 0f) {
+                paint.style = if (preferStrokeOnlyWhenZeroWeight && weightPx == 0f) Paint.Style.STROKE else Paint.Style.FILL_AND_STROKE
+                paint.strokeWidth = netWidth
+                drawLayoutSafe(targetCanvas, suppressBg, suppressFg)
+                if (drawTail) drawTailPath(targetCanvas, paint)
+            } else if (netWidth == 0f) {
+                paint.style = Paint.Style.FILL
+                paint.strokeWidth = 0f
+                drawLayoutSafe(targetCanvas, suppressBg, suppressFg)
+                if (drawTail) drawTailPath(targetCanvas, paint)
+            } else {
+                val erosionWidth = -netWidth
+                val layerMargin = kotlin.math.max(erosionWidth, fontSize * 0.5f) + 20f
+                val savedMaskFilter = paint.maskFilter
+                val savedAlpha = paint.alpha
+                val layerPaint = if (savedMaskFilter != null || savedAlpha < 255) {
+                    Paint().apply {
+                        maskFilter = savedMaskFilter
+                        alpha = savedAlpha
+                    }
+                } else null
+                val sc = targetCanvas.saveLayer(-layerMargin, -layerMargin, w + layerMargin, h + layerMargin, layerPaint)
+                try {
+                    if (layerPaint != null) {
+                        paint.maskFilter = null
+                        paint.alpha = 255
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.strokeWidth = 0f
+                    drawLayoutSafe(targetCanvas, suppressBg, suppressFg)
+                    if (drawTail) drawTailPath(targetCanvas, paint)
+                    drawErosionCut(targetCanvas, erosionWidth)
+                } finally {
+                    paint.maskFilter = savedMaskFilter
+                    paint.alpha = savedAlpha
+                    targetCanvas.restoreToCount(sc)
+                }
             }
         }
 
@@ -4041,8 +4155,7 @@ class TextLayer(
 
             // 0. Triple Stroke
             if (!isDrawingClippingMask && !isDrawingStrokePass && tripleStrokeWidthToUse > 0f && doubleStrokeWidthToUse > 0f && strokeWidthToUse > 0f) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2 + extraShadowThickness
+                val netStroke3 = strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2 + extraShadowThickness + weightPx
                 if (silhouetteColor != null) {
                     paint.shader = null
                     paint.color = modulateColor(silhouetteColor!!, ignoreOriginalAlpha = isDrawingShadowPass)
@@ -4060,14 +4173,12 @@ class TextLayer(
                         android.graphics.DiscretePathEffect(2f, roughStrokeRoughness)
                     )
                 } else null
-                drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                drawTailPath(targetCanvas, paint)
+                drawWeightedPass(targetCanvas, netStroke3, preferStrokeOnlyWhenZeroWeight = true, suppressBg = true, suppressFg = true)
             }
 
             // 1. Double Stroke
             if (!isDrawingClippingMask && !isDrawingStrokePass && doubleStrokeWidthToUse > 0f && strokeWidthToUse > 0f) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = strokeWidthToUse + doubleStrokeWidthToUse * 2 + extraShadowThickness
+                val netStroke2 = strokeWidthToUse + doubleStrokeWidthToUse * 2 + extraShadowThickness + weightPx
                 if (silhouetteColor != null) {
                     paint.shader = null
                     paint.color = modulateColor(silhouetteColor!!, ignoreOriginalAlpha = isDrawingShadowPass)
@@ -4085,8 +4196,7 @@ class TextLayer(
                         android.graphics.DiscretePathEffect(2f, roughStrokeRoughness)
                     )
                 } else null
-                drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                drawTailPath(targetCanvas, paint)
+                drawWeightedPass(targetCanvas, netStroke2, preferStrokeOnlyWhenZeroWeight = true, suppressBg = true, suppressFg = true)
             }
 
             // 2. Stroke
@@ -4095,8 +4205,7 @@ class TextLayer(
             } ?: false
 
             if (!isDrawingClippingMask && !isDrawingStrokePass && (strokeWidthToUse > 0f || hasStrokeSpans)) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = strokeWidthToUse + extraShadowThickness
+                val netStroke1 = strokeWidthToUse + extraShadowThickness + weightPx
                 if (strokeWidthToUse == 0f && hasStrokeSpans) {
                     paint.shader = null
                     paint.color = Color.TRANSPARENT
@@ -4130,13 +4239,19 @@ class TextLayer(
                     } else {
                         StrokeSpan.overrideColor = null
                     }
-                    StrokeSpan.extraWidth = extraShadowThickness
-                    drawLayoutSafe(targetCanvas, true, suppressFg = true)
+                    StrokeSpan.extraWidth = extraShadowThickness + weightPx
+                    if (strokeWidthToUse == 0f && hasStrokeSpans) {
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = 0f
+                        drawLayoutSafe(targetCanvas, true, suppressFg = true)
+                        drawTailPath(targetCanvas, paint)
+                    } else {
+                        drawWeightedPass(targetCanvas, netStroke1, preferStrokeOnlyWhenZeroWeight = true, suppressBg = true, suppressFg = true)
+                    }
                 } finally {
                     StrokeSpan.overrideColor = prevOverride
                     StrokeSpan.extraWidth = prevExtra
                 }
-                drawTailPath(targetCanvas, paint)
             }
 
             // 3. Fill
@@ -4147,26 +4262,35 @@ class TextLayer(
                 paint.shader = null
                 paint.color = modulateColor(silhouetteColor!!)
                 paint.clearShadowLayer()
-                drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                drawTailPath(targetCanvas, paint)
+                drawWeightedPass(targetCanvas, weightPx, preferStrokeOnlyWhenZeroWeight = false, suppressBg = true, suppressFg = true)
             } else if (isDrawingShadowPass) {
                 paint.shader = if (isGradient && isGradientShadow) gradientShader else null
                 paint.color = modulateColor(shadowColor)
                 paint.clearShadowLayer()
                 val hasLayerStrokes = tripleStrokeWidthToUse > 0f || doubleStrokeWidthToUse > 0f || strokeWidthToUse > 0f
-                if (shadowThickness > 0f && (!isDropShadowIncludeStroke || !hasLayerStrokes)) {
-                    paint.style = Paint.Style.FILL_AND_STROKE
-                    paint.strokeWidth = shadowThickness * 0.5f
+                val shadowFillStroke = if (shadowThickness > 0f && (!isDropShadowIncludeStroke || !hasLayerStrokes)) {
                     paint.pathEffect = if (isRough) android.graphics.DiscretePathEffect(6f, roughStrokeRoughness) else null
+                    shadowThickness * 0.5f
                 } else {
-                    paint.style = Paint.Style.FILL
-                    paint.strokeWidth = 0f
                     paint.pathEffect = null
+                    0f
                 }
-                drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                drawTailPath(targetCanvas, paint)
+                drawWeightedPass(targetCanvas, shadowFillStroke + weightPx, preferStrokeOnlyWhenZeroWeight = false, suppressBg = true, suppressFg = true)
             } else {
                 val drawFillContent = { fillCanvas: Canvas ->
+                    val needsWeightErosion = weightPx < 0f
+                    val weightLayerMargin = if (needsWeightErosion) kotlin.math.max(-weightPx, fontSize * 0.5f) + 20f else 0f
+                    val weightSaveCount = if (needsWeightErosion) {
+                        fillCanvas.saveLayer(-weightLayerMargin, -weightLayerMargin, w + weightLayerMargin, h + weightLayerMargin, null)
+                    } else -1
+                    if (weightPx > 0f) {
+                        paint.style = Paint.Style.FILL_AND_STROKE
+                        paint.strokeWidth = weightPx
+                    } else {
+                        paint.style = Paint.Style.FILL
+                        paint.strokeWidth = 0f
+                    }
+                    try {
                     val hasSpeedLine = !skipEffects && (currentEffect == TextEffectType.SPEED_LINE || secondaryEffect == TextEffectType.SPEED_LINE || tertiaryEffect == TextEffectType.SPEED_LINE)
                     val hasNoise = !skipEffects && (currentEffect == TextEffectType.NOISE || secondaryEffect == TextEffectType.NOISE || tertiaryEffect == TextEffectType.NOISE)
                     var fillOverlaySuccess = false
@@ -4351,6 +4475,14 @@ class TextLayer(
                                 paint.alpha = prevAlpha
                                 paint.xfermode = prevXfermode
                             }
+                        }
+                    }
+                    if (needsWeightErosion) {
+                        drawErosionCut(fillCanvas, -weightPx)
+                    }
+                    } finally {
+                        if (weightSaveCount != -1) {
+                            fillCanvas.restoreToCount(weightSaveCount)
                         }
                     }
                 }
@@ -4570,12 +4702,7 @@ class TextLayer(
                 val maxBlur = motionShadowThickness * blurFactor
                 val normThickness = (motionShadowThickness / 20f).coerceIn(0f, 1f)
                 val thicknessScale = 0.7f + 0.6f * normThickness
-                if (motionShadowThickness > 0f) {
-                    paint.style = Paint.Style.FILL_AND_STROKE
-                    paint.strokeWidth = motionShadowThickness * 0.5f
-                } else {
-                    paint.style = Paint.Style.FILL
-                }
+                val motionShadowStroke = if (motionShadowThickness > 0f) motionShadowThickness * 0.5f else 0f
                 val baseShadowAlpha = if (Color.alpha(shadowColor) > 0) Color.alpha(shadowColor).toFloat() else 255f
                 val initialAlpha = (baseShadowAlpha * thicknessScale / kotlin.math.sqrt(iterations.toDouble()).toFloat()).coerceIn(1f, 255f)
 
@@ -4600,8 +4727,7 @@ class TextLayer(
                             drawMain(canvas)
                             isDrawingShadowPass = false
                         } else {
-                            drawLayoutSafe(canvas, true, suppressFg = true)
-                            drawTailPath(canvas, paint)
+                            drawWeightedPass(canvas, motionShadowStroke + weightPx, preferStrokeOnlyWhenZeroWeight = false, suppressBg = true, suppressFg = true)
                         }
                     }
 
@@ -4639,28 +4765,24 @@ class TextLayer(
                     }
                     targetCanvas.restore()
                 } else if (isGradient && isGradientShadow) {
+                    val shadowStyle = paint.style
+                    val shadowStrokeWidth = paint.strokeWidth
                     paint.shader = gradientShader
                     paint.color = Color.WHITE
                     paint.maskFilter = mask
                     targetCanvas.save()
                     targetCanvas.translate(shadowDx, shadowDy)
-                    if (shadowThickness > 0f) {
-                        val shadowStyle = paint.style
-                        val shadowStrokeWidth = paint.strokeWidth
-
-                        paint.style = Paint.Style.FILL_AND_STROKE
-                        paint.strokeWidth = shadowThickness * 0.5f
+                    val dropStroke = if (shadowThickness > 0f) {
                         paint.pathEffect = if (isRough) android.graphics.DiscretePathEffect(6f, roughStrokeRoughness) else null
-                        drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                        drawTailPath(targetCanvas, paint)
-
-                        paint.style = shadowStyle
-                        paint.strokeWidth = shadowStrokeWidth
-                        paint.pathEffect = null
+                        shadowThickness * 0.5f
                     } else {
-                        drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                        drawTailPath(targetCanvas, paint)
+                        paint.pathEffect = null
+                        0f
                     }
+                    drawWeightedPass(targetCanvas, dropStroke + weightPx, preferStrokeOnlyWhenZeroWeight = false, suppressBg = true, suppressFg = true)
+                    paint.style = shadowStyle
+                    paint.strokeWidth = shadowStrokeWidth
+                    paint.pathEffect = null
                     targetCanvas.restore()
                 } else {
                     val shadowStyle = paint.style
@@ -4676,17 +4798,14 @@ class TextLayer(
                     targetCanvas.save()
                     targetCanvas.translate(shadowDx, shadowDy)
 
-                    if (shadowThickness > 0f) {
-                        paint.style = Paint.Style.FILL_AND_STROKE
-                        paint.strokeWidth = shadowThickness * 0.5f
+                    val dropStroke = if (shadowThickness > 0f) {
                         paint.pathEffect = if (isRough) android.graphics.DiscretePathEffect(6f, roughStrokeRoughness) else null
+                        shadowThickness * 0.5f
                     } else {
-                        paint.style = Paint.Style.FILL
-                        paint.strokeWidth = 0f
                         paint.pathEffect = null
+                        0f
                     }
-                    drawLayoutSafe(targetCanvas, true, suppressFg = true)
-                    drawTailPath(targetCanvas, paint)
+                    drawWeightedPass(targetCanvas, dropStroke + weightPx, preferStrokeOnlyWhenZeroWeight = false, suppressBg = true, suppressFg = true)
 
                     targetCanvas.restore()
 
@@ -4960,7 +5079,7 @@ class TextLayer(
                         strokeWidth, strokeColor, doubleStrokeWidth, doubleStrokeColor,
                         shadowRadius, shadowColor, shadowDx, shadowDy,
                         isGradient, isGradientStroke, isGradientShadow, isGradientText,
-                        currentEffect, secondaryEffect, letterSpacing, lineSpacing, typeface, pad, bounds
+                        currentEffect, secondaryEffect, letterSpacing, lineSpacing, textWeight, typeface, pad, bounds
                     ).hashCode()
 
                     if (cachedPixelBitmap == null || cachedPixelBitmap!!.width != scaledW || cachedPixelBitmap!!.height != scaledH || cachedPixelHash != currentHash) {
@@ -5273,7 +5392,7 @@ class TextLayer(
                             val currentHash = listOf(
                                 text.toString(), w, h, color, fontSize,
                                 strokeWidth, strokeColor, doubleStrokeWidth, doubleStrokeColor,
-                                letterSpacing, lineSpacing, typeface, pad, bounds
+                                letterSpacing, lineSpacing, textWeight, typeface, pad, bounds
                             ).hashCode()
 
                             if (cachedWavyBitmap == null || cachedWavyBitmap!!.width != bmpW || cachedWavyBitmap!!.height != bmpH || cachedWavyHash != currentHash) {
@@ -5517,7 +5636,7 @@ class TextLayer(
                                 val currentHash = listOf(
                                     text.toString(), w, h, color, fontSize,
                                     strokeWidth, strokeColor, doubleStrokeWidth, doubleStrokeColor,
-                                    letterSpacing, lineSpacing, typeface, pad, bounds
+                                    letterSpacing, lineSpacing, textWeight, typeface, pad, bounds
                                 ).hashCode()
 
                                 if (cachedMotionBlurBitmap == null || cachedMotionBlurBitmap!!.isRecycled ||
