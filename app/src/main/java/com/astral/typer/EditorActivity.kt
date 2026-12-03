@@ -4074,8 +4074,13 @@ class EditorActivity : AppCompatActivity() {
                         tv1?.text = "Tail Length: $p"
                         canvasView.invalidate()
                     }
-                    override fun onStartTrackingTouch(s: SeekBar?) {}
-                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                    override fun onStartTrackingTouch(s: SeekBar?) {
+                        canvasView.isSliderInteracting = true
+                    }
+                    override fun onStopTrackingTouch(s: SeekBar?) {
+                        canvasView.isSliderInteracting = false
+                        canvasView.invalidate()
+                    }
                 })
                 settingsLayout.addView(s1)
 
@@ -4089,8 +4094,13 @@ class EditorActivity : AppCompatActivity() {
                         tv2?.text = "Tail Wavy Intensity: $p"
                         canvasView.invalidate()
                     }
-                    override fun onStartTrackingTouch(s: SeekBar?) {}
-                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                    override fun onStartTrackingTouch(s: SeekBar?) {
+                        canvasView.isSliderInteracting = true
+                    }
+                    override fun onStopTrackingTouch(s: SeekBar?) {
+                        canvasView.isSliderInteracting = false
+                        canvasView.invalidate()
+                    }
                 })
                 settingsLayout.addView(s2)
 
@@ -4104,8 +4114,13 @@ class EditorActivity : AppCompatActivity() {
                         tv3?.text = "Angle: $p°"
                         canvasView.invalidate()
                     }
-                    override fun onStartTrackingTouch(s: SeekBar?) {}
-                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                    override fun onStartTrackingTouch(s: SeekBar?) {
+                        canvasView.isSliderInteracting = true
+                    }
+                    override fun onStopTrackingTouch(s: SeekBar?) {
+                        canvasView.isSliderInteracting = false
+                        canvasView.invalidate()
+                    }
                 })
                 settingsLayout.addView(s3)
 
@@ -10586,8 +10601,13 @@ class EditorActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) { onChange(p) }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
+                override fun onStartTrackingTouch(s: SeekBar?) {
+                    canvasView.isSliderInteracting = true
+                }
+                override fun onStopTrackingTouch(s: SeekBar?) {
+                    canvasView.isSliderInteracting = false
+                    canvasView.invalidate()
+                }
             })
         }
 

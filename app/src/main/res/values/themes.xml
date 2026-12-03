@@ -201,4 +201,38 @@
         <item name="appImportBtnColor">#880E4F</item>
         <item name="appImportBtnTextColor">#FFFFFF</item>
     </style>
+
+    <!-- Liquid Glass -->
+    <style name="Theme.AstralTyper.LiquidGlass" parent="Theme.AstralTyper">
+        <item name="colorPrimary">#5AC8FA</item>
+        <item name="colorPrimaryVariant">#0A84FF</item>
+        <item name="colorOnPrimary">#081421</item>
+        <item name="colorSecondary">#70E1FF</item>
+        <item name="colorSecondaryVariant">#38BDF8</item>
+        <item name="colorOnSecondary">#081421</item>
+        <item name="android:statusBarColor">#0D1B2A</item>
+        <item name="android:windowBackground">#0F1F33</item>
+
+        <item name="appBackgroundColor">#0F1F33</item>
+        <item name="appSurfaceColor">#CC1A304A</item>
+        <item name="appTextColorPrimary">#F0F8FF</item>
+        <item name="appTextColorSecondary">#B0CDE0</item>
+        <item name="appIconTint">#E8F6FF</item>
+        <item name="appButtonBgColor">#4D64B5F6</item>
+        <item name="appButtonBorderColor">#80C8EBFF</item>
+        <item name="appButtonBorderWidth">1dp</item>
+        <item name="appInputBgColor">#3390CAF9</item>
+        <item name="appInputBorderColor">#73B8E6FF</item>
+        <item name="appInputBorderWidth">1dp</item>
+        <item name="appPanelBorderColor">#66C8EBFF</item>
+        <item name="appPanelBorderWidth">1dp</item>
+        <item name="appDialogBorderColor">#80D6F0FF</item>
+        <item name="appDialogBorderWidth">1dp</item>
+        <item name="appCardBgColor">#3D4FA3D1</item>
+        <item name="appCardBorderColor">#73C8EBFF</item>
+        <item name="appCardBorderWidth">1dp</item>
+        <item name="appLogoColor">#70E1FF</item>
+        <item name="appImportBtnColor">#5AC8FA</item>
+        <item name="appImportBtnTextColor">#081421</item>
+    </style>
 </resources>

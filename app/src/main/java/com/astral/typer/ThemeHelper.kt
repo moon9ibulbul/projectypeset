@@ -17,6 +17,7 @@ object ThemeHelper {
             "Cream" -> activity.setTheme(R.style.Theme_AstralTyper_Cream)
             "Sunset" -> activity.setTheme(R.style.Theme_AstralTyper_Sunset)
             "Pink" -> activity.setTheme(R.style.Theme_AstralTyper_Pink)
+            "Liquid Glass" -> activity.setTheme(R.style.Theme_AstralTyper_LiquidGlass)
             else -> activity.setTheme(R.style.Theme_AstralTyper_LightGrey)
         }
     }
