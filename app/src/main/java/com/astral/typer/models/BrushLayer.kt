@@ -615,6 +615,26 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
     override var speedLineColor: Int = android.graphics.Color.BLACK
     override var speedLineAngle: Float = 0f
 
+    // Noise
+    override var noiseType: Int = 0
+    override var noiseSeed: Int = 1337
+    override var noiseFrequency: Float = 0.05f
+    override var noiseColor: Int = android.graphics.Color.BLACK
+    override var noiseOpacity: Float = 1.0f
+    override var noiseThreshold: Float = 0.35f
+    override var noiseDensity: Float = 0.6f
+    override var noiseFractalType: Int = 0
+    override var noiseFractalOctaves: Int = 3
+    override var noiseFractalLacunarity: Float = 2.0f
+    override var noiseFractalGain: Float = 0.5f
+    override var noiseFractalWeightedStrength: Float = 0.0f
+    override var noiseFractalPingPongStrength: Float = 2.0f
+    override var noiseCellularDistanceFunction: Int = 1
+    override var noiseCellularReturnType: Int = 1
+    override var noiseCellularJitter: Float = 1.0f
+    override var noiseDomainWarpType: Int = 0
+    override var noiseDomainWarpAmp: Float = 0.0f
+
     // Text Tail
     override var tailLength: Float = 0f
     override var tailWavyIntensity: Float = 0f
@@ -822,6 +842,26 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
             speedLineAdditional = this@BrushLayer.speedLineAdditional
             speedLineColor = this@BrushLayer.speedLineColor
             speedLineAngle = this@BrushLayer.speedLineAngle
+
+            // Noise
+            noiseType = this@BrushLayer.noiseType
+            noiseSeed = this@BrushLayer.noiseSeed
+            noiseFrequency = this@BrushLayer.noiseFrequency
+            noiseColor = this@BrushLayer.noiseColor
+            noiseOpacity = this@BrushLayer.noiseOpacity
+            noiseThreshold = this@BrushLayer.noiseThreshold
+            noiseDensity = this@BrushLayer.noiseDensity
+            noiseFractalType = this@BrushLayer.noiseFractalType
+            noiseFractalOctaves = this@BrushLayer.noiseFractalOctaves
+            noiseFractalLacunarity = this@BrushLayer.noiseFractalLacunarity
+            noiseFractalGain = this@BrushLayer.noiseFractalGain
+            noiseFractalWeightedStrength = this@BrushLayer.noiseFractalWeightedStrength
+            noiseFractalPingPongStrength = this@BrushLayer.noiseFractalPingPongStrength
+            noiseCellularDistanceFunction = this@BrushLayer.noiseCellularDistanceFunction
+            noiseCellularReturnType = this@BrushLayer.noiseCellularReturnType
+            noiseCellularJitter = this@BrushLayer.noiseCellularJitter
+            noiseDomainWarpType = this@BrushLayer.noiseDomainWarpType
+            noiseDomainWarpAmp = this@BrushLayer.noiseDomainWarpAmp
 
             // Text Tail
             tailLength = this@BrushLayer.tailLength

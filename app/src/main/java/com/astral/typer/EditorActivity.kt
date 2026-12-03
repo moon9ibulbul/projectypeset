@@ -1653,11 +1653,21 @@ class EditorActivity : AppCompatActivity() {
                 ShapeLayer(layer.shapeName).apply {
                     color = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary); currentEffect = effectType
                     if (effectType == TextEffectType.LONG_SHADOW) shadowColor = Color.DKGRAY
+                    if (effectType == TextEffectType.NOISE) {
+                        val lum = Color.red(color) + Color.green(color) + Color.blue(color)
+                        noiseColor = if (lum > 380) Color.BLACK else Color.WHITE
+                        noiseFrequency = 0.08f
+                    }
                 }
             } else {
                 TextLayer("Abc").apply {
                     fontSize = dpToPx(30).toFloat(); color = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary); currentEffect = effectType
                     if (effectType == TextEffectType.LONG_SHADOW) shadowColor = Color.DKGRAY
+                    if (effectType == TextEffectType.NOISE) {
+                        val lum = Color.red(color) + Color.green(color) + Color.blue(color)
+                        noiseColor = if (lum > 380) Color.BLACK else Color.WHITE
+                        noiseFrequency = 0.08f
+                    }
                 }
             }
             // Center the dummy layer on the preview canvas
@@ -1797,6 +1807,10 @@ class EditorActivity : AppCompatActivity() {
                 stylableLayer.inkBleedIntensity = 6f
                 stylableLayer.inkBleedRoughness = 5f
             }
+            if (effect == TextEffectType.NOISE) {
+                if (stylableLayer.noiseFrequency <= 0f) stylableLayer.noiseFrequency = 0.05f
+                if (stylableLayer.noiseOpacity <= 0f) stylableLayer.noiseOpacity = 1.0f
+            }
 
             canvasView.invalidate()
             showEffectMenu()
@@ -1842,6 +1856,7 @@ class EditorActivity : AppCompatActivity() {
         addEffectCard("Zoom Blur", TextEffectType.ZOOM_BLUR)
         addEffectCard("Speed Line", TextEffectType.SPEED_LINE)
         addEffectCard("Wood Scratch", TextEffectType.WOOD_SCRATCH)
+        addEffectCard("Noise", TextEffectType.NOISE)
         addEffectCard("Text Tail", TextEffectType.TEXT_TAIL)
 
         cardsScroll.addView(cardsLayout)
@@ -4064,6 +4079,314 @@ class EditorActivity : AppCompatActivity() {
                     }
                 }
                 settingsLayout.addView(btnScratchSeed)
+        }
+
+        if (isEffectActive(TextEffectType.NOISE)) {
+                val primaryTextColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary)
+                val secondaryTextColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary)
+
+                // Noise Type Spinner
+                val tvNoiseType = TextView(this).apply { text = "Noise Type"; setTextColor(primaryTextColor); setPadding(0, 16, 0, 8) }
+                settingsLayout.addView(tvNoiseType)
+                val spinnerNoiseType = android.widget.Spinner(this)
+                val noiseTypeAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, com.astral.typer.utils.NoiseHelper.NOISE_TYPE_NAMES)
+                noiseTypeAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+                spinnerNoiseType.adapter = noiseTypeAdapter
+                spinnerNoiseType.setSelection(stylableLayer.noiseType.coerceIn(0, com.astral.typer.utils.NoiseHelper.NOISE_TYPE_NAMES.lastIndex))
+                spinnerNoiseType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        if (stylableLayer.noiseType != position) {
+                            stylableLayer.noiseType = position
+                            canvasView.invalidate()
+                            showEffectMenu()
+                        }
+                    }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                }
+                settingsLayout.addView(spinnerNoiseType)
+
+                // Noise Color
+                val tvNoiseColor = TextView(this).apply { text = "Noise Color"; setTextColor(secondaryTextColor); setPadding(0, 16, 0, 8) }
+                settingsLayout.addView(tvNoiseColor)
+                val noiseColorScroll = createColorScroll(
+                    stylableLayer.noiseColor,
+                    { c -> stylableLayer.noiseColor = c; canvasView.invalidate(); showEffectMenu() },
+                    { showColorWheelDialogForProperty(stylableLayer.noiseColor) { c -> stylableLayer.noiseColor = c; canvasView.invalidate(); showEffectMenu() } }
+                )
+                settingsLayout.addView(noiseColorScroll)
+
+                // Randomize Seed Button
+                val btnNoiseSeed = android.widget.Button(this).apply {
+                    text = "Randomize Seed (${stylableLayer.noiseSeed})"
+                    setTextColor(primaryTextColor)
+                    background = GradientDrawable().apply {
+                        setColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBgColor))
+                        setStroke(dpToPx(1), com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBorderColor))
+                        cornerRadius = dpToPx(8).toFloat()
+                    }
+                    setOnClickListener {
+                        val newSeed = java.util.Random().nextInt(20001) - 10000
+                        stylableLayer.noiseSeed = newSeed
+                        text = "Randomize Seed ($newSeed)"
+                        canvasView.invalidate()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(0, dpToPx(12), 0, dpToPx(4))
+                    }
+                }
+                settingsLayout.addView(btnNoiseSeed)
+
+                // Frequency (0.001 to 0.500)
+                val freqProgress = (stylableLayer.noiseFrequency * 1000f).toInt().coerceIn(1, 500)
+                val sFreq = createSlider(String.format(java.util.Locale.US, "Frequency: %.3f", stylableLayer.noiseFrequency), freqProgress, 500) { }
+                val tvFreq = sFreq.findViewWithTag<TextView>("SLIDER_LABEL")
+                sFreq.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        val f = p.coerceAtLeast(1) / 1000f
+                        stylableLayer.noiseFrequency = f
+                        tvFreq?.text = String.format(java.util.Locale.US, "Frequency: %.3f", f)
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                settingsLayout.addView(sFreq)
+
+                // Opacity (0 to 100%)
+                val opProgress = (stylableLayer.noiseOpacity * 100f).toInt().coerceIn(0, 100)
+                val sOpacity = createSlider("Opacity: $opProgress%", opProgress, 100) { }
+                val tvOpacity = sOpacity.findViewWithTag<TextView>("SLIDER_LABEL")
+                sOpacity.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.noiseOpacity = p / 100f
+                        tvOpacity?.text = "Opacity: $p%"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                settingsLayout.addView(sOpacity)
+
+                // Transparency / Threshold (0 to 95%)
+                val threshProgress = (stylableLayer.noiseThreshold * 100f).toInt().coerceIn(0, 95)
+                val sThresh = createSlider("Transparency: $threshProgress%", threshProgress, 95) { }
+                val tvThresh = sThresh.findViewWithTag<TextView>("SLIDER_LABEL")
+                sThresh.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.noiseThreshold = p / 100f
+                        tvThresh?.text = "Transparency: $p%"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                settingsLayout.addView(sThresh)
+
+                // Density (0 to 100%) - controls spatial patch density variation
+                val densProgress = (stylableLayer.noiseDensity * 100f).toInt().coerceIn(0, 100)
+                val sDensity = createSlider("Density: $densProgress%", densProgress, 100) { }
+                val tvDensity = sDensity.findViewWithTag<TextView>("SLIDER_LABEL")
+                sDensity.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.noiseDensity = p / 100f
+                        tvDensity?.text = "Density: $p%"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                settingsLayout.addView(sDensity)
+
+                // Fractal Type Spinner
+                val tvFractalType = TextView(this).apply { text = "Fractal Type"; setTextColor(primaryTextColor); setPadding(0, 16, 0, 8) }
+                settingsLayout.addView(tvFractalType)
+                val spinnerFractalType = android.widget.Spinner(this)
+                val fractalTypeAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, com.astral.typer.utils.NoiseHelper.FRACTAL_TYPE_NAMES)
+                fractalTypeAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+                spinnerFractalType.adapter = fractalTypeAdapter
+                spinnerFractalType.setSelection(stylableLayer.noiseFractalType.coerceIn(0, com.astral.typer.utils.NoiseHelper.FRACTAL_TYPE_NAMES.lastIndex))
+                spinnerFractalType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        if (stylableLayer.noiseFractalType != position) {
+                            stylableLayer.noiseFractalType = position
+                            if ((position == 4 || position == 5) && stylableLayer.noiseDomainWarpAmp == 0f) {
+                                stylableLayer.noiseDomainWarpAmp = 30f
+                            }
+                            canvasView.invalidate()
+                            showEffectMenu()
+                        }
+                    }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                }
+                settingsLayout.addView(spinnerFractalType)
+
+                // Fractal sub-parameters (shown when fractalType != None)
+                if (stylableLayer.noiseFractalType != 0) {
+                    val octProgress = (stylableLayer.noiseFractalOctaves - 1).coerceIn(0, 4)
+                    val sOct = createSlider("Octaves: ${stylableLayer.noiseFractalOctaves}", octProgress, 4) { }
+                    val tvOct = sOct.findViewWithTag<TextView>("SLIDER_LABEL")
+                    sOct.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                            val oct = p + 1
+                            stylableLayer.noiseFractalOctaves = oct
+                            tvOct?.text = "Octaves: $oct"
+                            canvasView.invalidate()
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                    settingsLayout.addView(sOct)
+
+                    val lacProgress = (stylableLayer.noiseFractalLacunarity * 100f).toInt().coerceIn(10, 1000)
+                    val sLac = createSlider(String.format(java.util.Locale.US, "Lacunarity: %.2f", stylableLayer.noiseFractalLacunarity), lacProgress, 1000) { }
+                    val tvLac = sLac.findViewWithTag<TextView>("SLIDER_LABEL")
+                    sLac.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                            val lac = p.coerceAtLeast(10) / 100f
+                            stylableLayer.noiseFractalLacunarity = lac
+                            tvLac?.text = String.format(java.util.Locale.US, "Lacunarity: %.2f", lac)
+                            canvasView.invalidate()
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                    settingsLayout.addView(sLac)
+
+                    val gainProgress = (stylableLayer.noiseFractalGain * 100f).toInt().coerceIn(0, 200)
+                    val sGain = createSlider(String.format(java.util.Locale.US, "Gain: %.2f", stylableLayer.noiseFractalGain), gainProgress, 200) { }
+                    val tvGain = sGain.findViewWithTag<TextView>("SLIDER_LABEL")
+                    sGain.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                            val g = p / 100f
+                            stylableLayer.noiseFractalGain = g
+                            tvGain?.text = String.format(java.util.Locale.US, "Gain: %.2f", g)
+                            canvasView.invalidate()
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                    settingsLayout.addView(sGain)
+
+                    val wsProgress = ((stylableLayer.noiseFractalWeightedStrength + 2f) * 100f).toInt().coerceIn(0, 400)
+                    val sWs = createSlider(String.format(java.util.Locale.US, "Weighted Strength: %.2f", stylableLayer.noiseFractalWeightedStrength), wsProgress, 400) { }
+                    val tvWs = sWs.findViewWithTag<TextView>("SLIDER_LABEL")
+                    sWs.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                            val ws = (p - 200) / 100f
+                            stylableLayer.noiseFractalWeightedStrength = ws
+                            tvWs?.text = String.format(java.util.Locale.US, "Weighted Strength: %.2f", ws)
+                            canvasView.invalidate()
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                    settingsLayout.addView(sWs)
+
+                    if (stylableLayer.noiseFractalType == 3) {
+                        val ppProgress = (stylableLayer.noiseFractalPingPongStrength * 100f).toInt().coerceIn(0, 1000)
+                        val sPp = createSlider(String.format(java.util.Locale.US, "Ping Pong Strength: %.2f", stylableLayer.noiseFractalPingPongStrength), ppProgress, 1000) { }
+                        val tvPp = sPp.findViewWithTag<TextView>("SLIDER_LABEL")
+                        sPp.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                                val pp = p / 100f
+                                stylableLayer.noiseFractalPingPongStrength = pp
+                                tvPp?.text = String.format(java.util.Locale.US, "Ping Pong Strength: %.2f", pp)
+                                canvasView.invalidate()
+                            }
+                            override fun onStartTrackingTouch(s: SeekBar?) {}
+                            override fun onStopTrackingTouch(s: SeekBar?) {}
+                        })
+                        settingsLayout.addView(sPp)
+                    }
+                }
+
+                // Cellular sub-parameters (shown when noiseType == Cellular)
+                if (stylableLayer.noiseType == 2) {
+                    val tvDistFn = TextView(this).apply { text = "Distance Function"; setTextColor(primaryTextColor); setPadding(0, 16, 0, 8) }
+                    settingsLayout.addView(tvDistFn)
+                    val spinnerDistFn = android.widget.Spinner(this)
+                    val distAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, com.astral.typer.utils.NoiseHelper.CELLULAR_DISTANCE_NAMES)
+                    distAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+                    spinnerDistFn.adapter = distAdapter
+                    spinnerDistFn.setSelection(stylableLayer.noiseCellularDistanceFunction.coerceIn(0, com.astral.typer.utils.NoiseHelper.CELLULAR_DISTANCE_NAMES.lastIndex))
+                    spinnerDistFn.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                            if (stylableLayer.noiseCellularDistanceFunction != position) {
+                                stylableLayer.noiseCellularDistanceFunction = position
+                                canvasView.invalidate()
+                            }
+                        }
+                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    }
+                    settingsLayout.addView(spinnerDistFn)
+
+                    val tvRetType = TextView(this).apply { text = "Return Type"; setTextColor(primaryTextColor); setPadding(0, 16, 0, 8) }
+                    settingsLayout.addView(tvRetType)
+                    val spinnerRetType = android.widget.Spinner(this)
+                    val retAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, com.astral.typer.utils.NoiseHelper.CELLULAR_RETURN_NAMES)
+                    retAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+                    spinnerRetType.adapter = retAdapter
+                    spinnerRetType.setSelection(stylableLayer.noiseCellularReturnType.coerceIn(0, com.astral.typer.utils.NoiseHelper.CELLULAR_RETURN_NAMES.lastIndex))
+                    spinnerRetType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                            if (stylableLayer.noiseCellularReturnType != position) {
+                                stylableLayer.noiseCellularReturnType = position
+                                canvasView.invalidate()
+                            }
+                        }
+                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    }
+                    settingsLayout.addView(spinnerRetType)
+
+                    val jitProgress = (stylableLayer.noiseCellularJitter * 100f).toInt().coerceIn(0, 200)
+                    val sJit = createSlider(String.format(java.util.Locale.US, "Jitter: %.2f", stylableLayer.noiseCellularJitter), jitProgress, 200) { }
+                    val tvJit = sJit.findViewWithTag<TextView>("SLIDER_LABEL")
+                    sJit.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                            val j = p / 100f
+                            stylableLayer.noiseCellularJitter = j
+                            tvJit?.text = String.format(java.util.Locale.US, "Jitter: %.2f", j)
+                            canvasView.invalidate()
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                    settingsLayout.addView(sJit)
+                }
+
+                // Domain Warp Type Spinner
+                val tvWarpType = TextView(this).apply { text = "Domain Warp"; setTextColor(primaryTextColor); setPadding(0, 16, 0, 8) }
+                settingsLayout.addView(tvWarpType)
+                val spinnerWarpType = android.widget.Spinner(this)
+                val warpAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, com.astral.typer.utils.NoiseHelper.DOMAIN_WARP_TYPE_NAMES)
+                warpAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+                spinnerWarpType.adapter = warpAdapter
+                spinnerWarpType.setSelection(stylableLayer.noiseDomainWarpType.coerceIn(0, com.astral.typer.utils.NoiseHelper.DOMAIN_WARP_TYPE_NAMES.lastIndex))
+                spinnerWarpType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        if (stylableLayer.noiseDomainWarpType != position) {
+                            stylableLayer.noiseDomainWarpType = position
+                            canvasView.invalidate()
+                        }
+                    }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                }
+                settingsLayout.addView(spinnerWarpType)
+
+                // Domain Warp Amplitude (0 to 200)
+                val ampProgress = stylableLayer.noiseDomainWarpAmp.toInt().coerceIn(0, 200)
+                val sAmp = createSlider("Warp Amplitude: $ampProgress", ampProgress, 200) { }
+                val tvAmp = sAmp.findViewWithTag<TextView>("SLIDER_LABEL")
+                sAmp.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.noiseDomainWarpAmp = p.toFloat()
+                        tvAmp?.text = "Warp Amplitude: $p"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                settingsLayout.addView(sAmp)
         }
 
         if (isEffectActive(TextEffectType.TEXT_TAIL)) {

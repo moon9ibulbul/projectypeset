@@ -303,7 +303,10 @@ object ProjectManager {
         val transformAngleMultiplier: Float? = null,
         val transformDotsMultiplier: Float? = null,
         val flagIntensity: Float? = null
-    )
+    ) {
+        // Declared in class body to keep LayerModel's synthetic default constructor within the 255-register DEX limit
+        var noiseEffect: NoiseEffectModel? = null
+    }
 
     data class SessionInfo(
         val projectName: String?,
@@ -705,7 +708,7 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -867,7 +870,7 @@ object ProjectManager {
                         motionBlurWeightMode = layer.motionBlurWeightMode,
                         motionBlurShaderVersion = layer.motionBlurShaderVersion,
                         isGlobalGradient = layer.isGlobalGradient, globalP1X = layer.globalP1.x, globalP1Y = layer.globalP1.y, globalP2X = layer.globalP2.x, globalP2Y = layer.globalP2.y
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
                     saveBitmap(layer.bitmap, File(imagesDir, imgName))
@@ -1778,6 +1781,8 @@ object ProjectManager {
             model.speedLineColor?.let { layer.speedLineColor = it }
             model.speedLineAngle?.let { layer.speedLineAngle = it }
 
+            model.noiseEffect?.applyTo(layer)
+
             // Text Tail
             model.tailLength?.let { layer.tailLength = it }
             model.tailWavyIntensity?.let { layer.tailWavyIntensity = it }
@@ -1996,6 +2001,8 @@ object ProjectManager {
             model.speedLineAdditional?.let { layer.speedLineAdditional = it }
             model.speedLineColor?.let { layer.speedLineColor = it }
             model.speedLineAngle?.let { layer.speedLineAngle = it }
+
+            model.noiseEffect?.applyTo(layer)
 
             // Text Tail
             model.tailLength?.let { layer.tailLength = it }
@@ -3620,7 +3627,7 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
                     if (layer.textureBitmap != null) {
@@ -3774,7 +3781,7 @@ object ProjectManager {
                         motionBlurWeightMode = layer.motionBlurWeightMode,
                         motionBlurShaderVersion = layer.motionBlurShaderVersion,
                         isGlobalGradient = layer.isGlobalGradient, globalP1X = layer.globalP1.x, globalP1Y = layer.globalP1.y, globalP2X = layer.globalP2.x, globalP2Y = layer.globalP2.y
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
                     saveBitmap(layer.bitmap, File(imagesDir, imgName))

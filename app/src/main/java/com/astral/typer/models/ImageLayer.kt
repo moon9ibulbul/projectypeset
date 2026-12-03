@@ -265,6 +265,26 @@ class ImageLayer(
     override var speedLineColor: Int = android.graphics.Color.BLACK
     override var speedLineAngle: Float = 0f
 
+    // Noise
+    override var noiseType: Int = 0
+    override var noiseSeed: Int = 1337
+    override var noiseFrequency: Float = 0.05f
+    override var noiseColor: Int = android.graphics.Color.BLACK
+    override var noiseOpacity: Float = 1.0f
+    override var noiseThreshold: Float = 0.35f
+    override var noiseDensity: Float = 0.6f
+    override var noiseFractalType: Int = 0
+    override var noiseFractalOctaves: Int = 3
+    override var noiseFractalLacunarity: Float = 2.0f
+    override var noiseFractalGain: Float = 0.5f
+    override var noiseFractalWeightedStrength: Float = 0.0f
+    override var noiseFractalPingPongStrength: Float = 2.0f
+    override var noiseCellularDistanceFunction: Int = 1
+    override var noiseCellularReturnType: Int = 1
+    override var noiseCellularJitter: Float = 1.0f
+    override var noiseDomainWarpType: Int = 0
+    override var noiseDomainWarpAmp: Float = 0.0f
+
     // Text Tail
     override var tailLength: Float = 0f
     override var tailWavyIntensity: Float = 0f
@@ -771,6 +791,26 @@ class ImageLayer(
         newLayer.speedLineAdditional = this.speedLineAdditional
         newLayer.speedLineColor = this.speedLineColor
         newLayer.speedLineAngle = this.speedLineAngle
+
+        // Noise
+        newLayer.noiseType = this.noiseType
+        newLayer.noiseSeed = this.noiseSeed
+        newLayer.noiseFrequency = this.noiseFrequency
+        newLayer.noiseColor = this.noiseColor
+        newLayer.noiseOpacity = this.noiseOpacity
+        newLayer.noiseThreshold = this.noiseThreshold
+        newLayer.noiseDensity = this.noiseDensity
+        newLayer.noiseFractalType = this.noiseFractalType
+        newLayer.noiseFractalOctaves = this.noiseFractalOctaves
+        newLayer.noiseFractalLacunarity = this.noiseFractalLacunarity
+        newLayer.noiseFractalGain = this.noiseFractalGain
+        newLayer.noiseFractalWeightedStrength = this.noiseFractalWeightedStrength
+        newLayer.noiseFractalPingPongStrength = this.noiseFractalPingPongStrength
+        newLayer.noiseCellularDistanceFunction = this.noiseCellularDistanceFunction
+        newLayer.noiseCellularReturnType = this.noiseCellularReturnType
+        newLayer.noiseCellularJitter = this.noiseCellularJitter
+        newLayer.noiseDomainWarpType = this.noiseDomainWarpType
+        newLayer.noiseDomainWarpAmp = this.noiseDomainWarpAmp
 
         // Text Tail
         newLayer.tailLength = this.tailLength

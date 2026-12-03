@@ -346,6 +346,9 @@ object StyleManager {
         val speedLineColor: Int? = Color.BLACK,
         val speedLineAngle: Float? = 0f,
 
+        // Noise
+        val noiseEffect: NoiseEffectModel? = null,
+
         // Perspective
         val isPerspective: Boolean = false,
         val perspectivePoints: FloatArray? = null,
@@ -552,6 +555,8 @@ object StyleManager {
             speedLineAdditional = l.speedLineAdditional,
             speedLineColor = l.speedLineColor,
             speedLineAngle = l.speedLineAngle,
+
+            noiseEffect = NoiseEffectModel.fromLayer(l),
             isPerspective = l.isPerspective,
             perspectivePoints = l.perspectivePoints,
             isWarp = l.isWarp,
@@ -762,6 +767,8 @@ object StyleManager {
         m.speedLineAdditional?.let { l.speedLineAdditional = it }
         m.speedLineColor?.let { l.speedLineColor = it }
         m.speedLineAngle?.let { l.speedLineAngle = it }
+
+        m.noiseEffect?.applyTo(l)
 
         l.isPerspective = m.isPerspective
         l.perspectivePoints = m.perspectivePoints

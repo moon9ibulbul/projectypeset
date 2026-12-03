@@ -28,5 +28,6 @@ enum class TextEffectType {
     DROP_SHADOW,
     BEVEL_EMBOSS,
     BLOCK_EXTRUDE_3D,
-    INK_BLEED
+    INK_BLEED,
+    NOISE
 }
