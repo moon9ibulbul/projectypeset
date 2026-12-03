@@ -2220,7 +2220,7 @@ class TextLayer(
                 hasLayerErase ||
                 (isWarpActive && (erasePaths.isNotEmpty() || activeErasePath != null)) ||
                 hasLayerSpeedLine ||
-                patternBitmap != null
+                patternName != null
         val saveCount = if (needsSaveLayer) canvas.saveLayer(bounds, layerPaint) else canvas.save()
 
         val activeEffects = mutableListOf<TextEffectType>()
