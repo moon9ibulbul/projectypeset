@@ -124,7 +124,6 @@ object ProjectManager {
         val isJustified: Boolean? = null,
         val letterSpacing: Float? = null,
         val lineSpacing: Float? = null,
-        val textWeight: Float? = null,
         val boxWidth: Float? = null,
 
         // Shadow
@@ -307,6 +306,7 @@ object ProjectManager {
     ) {
         // Declared in class body to keep LayerModel's synthetic default constructor within the 255-register DEX limit
         var noiseEffect: NoiseEffectModel? = null
+        var textWeight: Float? = null
     }
 
     data class SessionInfo(
@@ -547,7 +547,6 @@ object ProjectManager {
                         isJustified = layer.isJustified,
                         letterSpacing = layer.letterSpacing,
                         lineSpacing = layer.lineSpacing,
-                        textWeight = layer.textWeight,
                         boxWidth = layer.boxWidth,
 
                         shadowColor = layer.shadowColor, shadowRadius = layer.shadowRadius, shadowDx = layer.shadowDx, shadowDy = layer.shadowDy,
@@ -710,7 +709,10 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
+                    ).apply {
+                        noiseEffect = NoiseEffectModel.fromLayer(layer)
+                        textWeight = layer.textWeight
+                    })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -3475,7 +3477,6 @@ object ProjectManager {
                         isJustified = layer.isJustified,
                         letterSpacing = layer.letterSpacing,
                         lineSpacing = layer.lineSpacing,
-                        textWeight = layer.textWeight,
                         boxWidth = layer.boxWidth,
 
                         shadowColor = layer.shadowColor, shadowRadius = layer.shadowRadius, shadowDx = layer.shadowDx, shadowDy = layer.shadowDy,
@@ -3631,7 +3632,10 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
+                    ).apply {
+                        noiseEffect = NoiseEffectModel.fromLayer(layer)
+                        textWeight = layer.textWeight
+                    })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
                     if (layer.textureBitmap != null) {
