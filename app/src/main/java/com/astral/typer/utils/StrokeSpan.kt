@@ -19,7 +19,7 @@ class StrokeSpan(
                 tp.color = strokeColor
                 tp.shader = null
             }
-            tp.strokeWidth = strokeWidth + extraWidth
+            tp.strokeWidth = (strokeWidth + extraWidth).coerceAtLeast(0f)
         }
     }
 

@@ -278,6 +278,7 @@ object MultiSelectPropertySync {
             m["isJustified"] = layer.isJustified
             m["letterSpacing"] = layer.letterSpacing
             m["lineSpacing"] = layer.lineSpacing
+            m["textWeight"] = layer.textWeight
             m["caseType"] = layer.caseType
             m["boxWidth"] = layer.boxWidth
             m["fixedHeight"] = layer.fixedHeight
@@ -519,6 +520,7 @@ object MultiSelectPropertySync {
                     "isJustified" -> target.isJustified = v as Boolean
                     "letterSpacing" -> target.letterSpacing = v as Float
                     "lineSpacing" -> target.lineSpacing = v as Float
+                    "textWeight" -> target.textWeight = v as Float
                     "caseType" -> target.caseType = v as String
                     "boxWidth" -> target.boxWidth = v as Float?
                     "fixedHeight" -> target.fixedHeight = v as Float?

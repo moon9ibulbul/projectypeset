@@ -306,6 +306,7 @@ object ProjectManager {
     ) {
         // Declared in class body to keep LayerModel's synthetic default constructor within the 255-register DEX limit
         var noiseEffect: NoiseEffectModel? = null
+        var textWeight: Float? = null
     }
 
     data class SessionInfo(
@@ -708,7 +709,10 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
+                    ).apply {
+                        noiseEffect = NoiseEffectModel.fromLayer(layer)
+                        textWeight = layer.textWeight
+                    })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -1563,6 +1567,7 @@ object ProjectManager {
             model.isJustified?.let { layer.isJustified = it }
             model.letterSpacing?.let { layer.letterSpacing = it }
             model.lineSpacing?.let { layer.lineSpacing = it }
+            model.textWeight?.let { layer.textWeight = it }
             layer.boxWidth = model.boxWidth
 
             model.shadowColor?.let { layer.shadowColor = it }
@@ -3627,7 +3632,10 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
+                    ).apply {
+                        noiseEffect = NoiseEffectModel.fromLayer(layer)
+                        textWeight = layer.textWeight
+                    })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
                     if (layer.textureBitmap != null) {
