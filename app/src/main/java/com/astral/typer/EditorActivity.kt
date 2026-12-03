@@ -11021,10 +11021,19 @@ class EditorActivity : AppCompatActivity() {
                 }
             ))
 
-            layout.addView(createSlider("Blur Radius", currentShadowRadius.toInt(), 50) {
+            val blurRadiusSlider = createSlider("Blur Radius", currentShadowRadius.toInt(), 50) {
                 stylableLayer.shadowRadius = it.toFloat()
                 canvasView.invalidate()
+            }
+            blurRadiusSlider.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    stylableLayer.shadowRadius = progress.toFloat()
+                    canvasView.invalidate()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
+            layout.addView(blurRadiusSlider)
             layout.addView(createSlider("DX", (currentShadowDx + 50).toInt(), 100) {
                 stylableLayer.shadowDx = (it - 50).toFloat()
                 canvasView.invalidate()
@@ -11127,6 +11136,16 @@ class EditorActivity : AppCompatActivity() {
                 angleSlider?.findViewWithTag<TextView>("SLIDER_LABEL")?.text = "Blur Angle: $p°"
                 canvasView.invalidate()
             }
+            val tvAngleLabel = angleSlider.findViewWithTag<TextView>("SLIDER_LABEL")
+            angleSlider.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    stylableLayer.motionShadowAngle = progress
+                    tvAngleLabel?.text = "Blur Angle: $progress°"
+                    canvasView.invalidate()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
             layout.addView(angleSlider)
 
             // Distance
