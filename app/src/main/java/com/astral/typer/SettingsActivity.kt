@@ -737,6 +737,7 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            com.astral.typer.utils.LiquidGlassEffect.applyToDialog(this, dialog, dialogView)
             dialog.show()
         }
 
