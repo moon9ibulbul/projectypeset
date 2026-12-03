@@ -14,10 +14,11 @@ Compiled from accumulated project memory. Prefer these conventions over generic 
 When adding a layer/style property (e.g. `reflectionBlur`, `motionBlurWeightMode`, `isMotionShadowTwoWay`, `highlightCornerRadius`, `brushCorrection`), wire it through **all** of:
 
 1. `StylableLayer` / `Layer` and the concrete layers: `TextLayer`, `ShapeLayer`, `BrushLayer`, `ImageLayer`
-2. `ProjectManager.LayerModel` (serialization)
+2. `ProjectManager.LayerModel` (serialization) — **CRITICAL DEX 255-REGISTER LIMIT**: `LayerModel`'s primary constructor is already at the Dalvik/ART 255-register limit (counting `this`, Kotlin default-argument bitmask `Int`s, and `DefaultConstructorMarker`). Adding *even one* parameter to its primary constructor overflows the 8-bit arg count in `invoke-direct/range` to `0` and crashes on startup with `java.lang.VerifyError: invalid arg count (0) in invoke-direct/range`. **Always** declare new `LayerModel` fields as `var <name>: <Type>? = null` in the **class body** (alongside `noiseEffect` and `textWeight`) and set them via `.apply { ... }` in `saveProject` and `saveSessionRecovery` (Gson still serializes/deserializes class-body fields). Apply the same pattern to `StyleManager.StyleModel` or any large `data class` if it approaches the 255-slot limit.
 3. `StyleManager.StyleModel` (style presets)
 4. UI controls in `EditorActivity.kt`
 5. Rendering code in the relevant layer class
+6. `MultiSelectPropertySync.kt` (multi-select sync, if applicable)
 
 ## 3. UI, Theming & Icons
 
@@ -198,6 +199,7 @@ Optimized in `TextLayer.kt`, `ShapeLayer.kt`, `SpeedLineHelper.kt` to avoid ANR/
 - **Do** keep heavy work (inference, flood fill, layout solving) off the main thread and post results back to `Dispatchers.Main` / the UI thread.
 - **Do** keep menus compact enough for the 180dp popup.
 - **Do** preserve `fontSize` and box scale when applying Reshape variants.
+- **Don't** add new parameters to `ProjectManager.LayerModel`'s primary constructor (already at the 255-register DEX limit -> `VerifyError` on startup); declare new fields as `var` in its class body and assign them in `.apply { ... }`.
 - **Don't** add NNAPI or int8 variants to LaMa.
 - **Don't** expand layer padding for `SPEED_LINE`.
 - **Don't** use `::local.isInitialized` or local `lateinit var`.
