@@ -4263,36 +4263,40 @@ class EditorActivity : AppCompatActivity() {
             settingsScroll.addView(settingsLayout)
 
             if (stylableLayer.patternName != null) {
+                val patternName = stylableLayer.patternName!!
+                val isT8rin = com.astral.typer.utils.PatternManager.isT8rinPattern(patternName)
                 val currentPatternScale = stylableLayer.patternScale
                 val currentPatternAlpha = stylableLayer.patternAlpha
                 val currentPatternRotation = stylableLayer.patternRotation
 
-                // Color
-                settingsLayout.addView(TextView(this).apply { text = "Pattern Color"; setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary)) })
-                settingsLayout.addView(createColorScroll(stylableLayer.patternColor,
-                    { c -> stylableLayer.patternColor = c; canvasView.invalidate(); showTextureMenu() },
-                    { showColorWheelDialogForProperty(stylableLayer.patternColor) { c -> stylableLayer.patternColor = c; canvasView.invalidate(); showTextureMenu() } }
-                ))
+                if (!isT8rin) {
+                    // Color (SVG patterns only)
+                    settingsLayout.addView(TextView(this).apply { text = "Pattern Color"; setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary)) })
+                    settingsLayout.addView(createColorScroll(stylableLayer.patternColor,
+                        { c -> stylableLayer.patternColor = c; canvasView.invalidate(); showTextureMenu() },
+                        { showColorWheelDialogForProperty(stylableLayer.patternColor) { c -> stylableLayer.patternColor = c; canvasView.invalidate(); showTextureMenu() } }
+                    ))
 
-                // Intensity
-                val initialIntensity = ((5.0f - currentPatternScale) / 4.9f * 100).toInt().coerceIn(0, 100)
-                val sIntensity = createSlider("Intensity: $initialIntensity%", initialIntensity, 100) {
-                    val scale = 5.0f - (it / 100f * 4.9f)
-                    stylableLayer.patternScale = scale
-                    canvasView.invalidate()
-                }
-                val tvIntensity = sIntensity.findViewWithTag<TextView>("SLIDER_LABEL")
-                sIntensity.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
-                        val scale = 5.0f - (p / 100f * 4.9f)
+                    // Intensity (SVG patterns only)
+                    val initialIntensity = ((5.0f - currentPatternScale) / 4.9f * 100).toInt().coerceIn(0, 100)
+                    val sIntensity = createSlider("Intensity: $initialIntensity%", initialIntensity, 100) {
+                        val scale = 5.0f - (it / 100f * 4.9f)
                         stylableLayer.patternScale = scale
-                        tvIntensity?.text = "Intensity: $p%"
                         canvasView.invalidate()
                     }
-                    override fun onStartTrackingTouch(s: SeekBar?) {}
-                    override fun onStopTrackingTouch(s: SeekBar?) {}
-                })
-                settingsLayout.addView(sIntensity)
+                    val tvIntensity = sIntensity.findViewWithTag<TextView>("SLIDER_LABEL")
+                    sIntensity.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                            val scale = 5.0f - (p / 100f * 4.9f)
+                            stylableLayer.patternScale = scale
+                            tvIntensity?.text = "Intensity: $p%"
+                            canvasView.invalidate()
+                        }
+                        override fun onStartTrackingTouch(s: SeekBar?) {}
+                        override fun onStopTrackingTouch(s: SeekBar?) {}
+                    })
+                    settingsLayout.addView(sIntensity)
+                }
 
                 // Opacity
                 val sOpacity = createSlider("Opacity: ${(currentPatternAlpha / 2.55f).toInt()}%", currentPatternAlpha, 255) {
@@ -4328,12 +4332,247 @@ class EditorActivity : AppCompatActivity() {
                 })
                 settingsLayout.addView(sRotation)
 
+                if (isT8rin) {
+                    var currentConfig = com.astral.typer.utils.textures.T8rinTextureConfig.fromJson(stylableLayer.patternParams, patternName)
+
+                    fun applyT8rinConfig(newConfig: com.astral.typer.utils.textures.T8rinTextureConfig) {
+                        currentConfig = newConfig
+                        stylableLayer.patternParams = com.astral.typer.utils.textures.T8rinTextureConfig.toJson(newConfig)
+                        canvasView.invalidate()
+                    }
+
+                    fun addFloatParam(
+                        title: String,
+                        initial: Float,
+                        minVal: Float,
+                        maxVal: Float,
+                        integer: Boolean = false,
+                        onUpdate: (Float) -> Unit
+                    ) {
+                        val span = (maxVal - minVal).coerceAtLeast(0.0001f)
+                        val steps = if (integer) span.toInt().coerceAtLeast(1) else 1000
+                        val clamped = initial.coerceIn(minVal, maxVal)
+                        val initProgress = if (integer) {
+                            (clamped - minVal).toInt().coerceIn(0, steps)
+                        } else {
+                            (((clamped - minVal) / span) * steps).toInt().coerceIn(0, steps)
+                        }
+                        fun formatVal(v: Float): String = if (integer) {
+                            v.toInt().toString()
+                        } else if (span <= 0.25f) {
+                            String.format(java.util.Locale.US, "%.3f", v)
+                        } else {
+                            String.format(java.util.Locale.US, "%.2f", v)
+                        }
+                        val slider = createSlider("$title: ${formatVal(clamped)}", initProgress, steps) { p ->
+                            val v = if (integer) minVal + p else minVal + (p.toFloat() / steps) * span
+                            onUpdate(v)
+                        }
+                        val tvLabel = slider.findViewWithTag<TextView>("SLIDER_LABEL")
+                        slider.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                                val v = if (integer) minVal + p else minVal + (p.toFloat() / steps) * span
+                                tvLabel?.text = "$title: ${formatVal(v)}"
+                                if (fromUser) onUpdate(v)
+                            }
+                            override fun onStartTrackingTouch(s: SeekBar?) {}
+                            override fun onStopTrackingTouch(s: SeekBar?) {}
+                        })
+                        settingsLayout.addView(slider)
+                    }
+
+                    val t8rinPattern = com.astral.typer.utils.PatternManager.findT8rinPatternType(patternName)
+                    val t8rinRaymarch = com.astral.typer.utils.PatternManager.findT8rinRaymarchType(patternName)
+
+                    if (t8rinPattern != null) {
+                        val resolvedValues = t8rinPattern.resolve(currentConfig.values)
+                        val baseColors = if (currentConfig.colors.isNotEmpty()) currentConfig.colors else t8rinPattern.defaultColors
+
+                        repeat(t8rinPattern.colorCount) { idx ->
+                            val curColor = baseColors.getOrElse(idx) { t8rinPattern.defaultColors.getOrElse(idx) { Color.WHITE } }
+                            settingsLayout.addView(TextView(this).apply {
+                                text = "Color ${idx + 1}"
+                                setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary))
+                                setPadding(0, 8, 0, 2)
+                            })
+                            settingsLayout.addView(createColorScroll(curColor,
+                                { c ->
+                                    val updatedColors = List(4) { i ->
+                                        if (i == idx) c else currentConfig.colors.getOrElse(i) { t8rinPattern.defaultColors.getOrElse(i) { Color.WHITE } }
+                                    }
+                                    applyT8rinConfig(currentConfig.copy(colors = updatedColors))
+                                    showTextureMenu()
+                                },
+                                {
+                                    showColorWheelDialogForProperty(curColor) { c ->
+                                        val updatedColors = List(4) { i ->
+                                            if (i == idx) c else currentConfig.colors.getOrElse(i) { t8rinPattern.defaultColors.getOrElse(i) { Color.WHITE } }
+                                        }
+                                        applyT8rinConfig(currentConfig.copy(colors = updatedColors))
+                                        showTextureMenu()
+                                    }
+                                }
+                            ))
+                        }
+
+                        t8rinPattern.parameters.forEach { param ->
+                            val curVal = resolvedValues[param.name] ?: param.defaultValue
+                            addFloatParam(
+                                title = param.title,
+                                initial = curVal,
+                                minVal = param.range.start,
+                                maxVal = param.range.endInclusive,
+                                integer = param.integer
+                            ) { newVal ->
+                                applyT8rinConfig(currentConfig.copy(values = currentConfig.values + (param.name to newVal)))
+                            }
+                        }
+
+                        if (t8rinPattern.placement == com.astral.typer.utils.textures.T8rinPatternPlacement.Canvas) {
+                            addFloatParam("Frequency", currentConfig.frequency, 0.1f, 64f) { v ->
+                                applyT8rinConfig(currentConfig.copy(frequency = v))
+                            }
+                            addFloatParam("Offset X", currentConfig.offsetX, -1f, 1f) { v ->
+                                applyT8rinConfig(currentConfig.copy(offsetX = v))
+                            }
+                            addFloatParam("Offset Y", currentConfig.offsetY, -1f, 1f) { v ->
+                                applyT8rinConfig(currentConfig.copy(offsetY = v))
+                            }
+                        } else if (t8rinPattern.hasScale) {
+                            val currentScale = (t8rinPattern.defaultFrequency / t8rinPattern.resolveFrequency(currentConfig.frequency)).coerceIn(0.25f, 4f)
+                            addFloatParam("Scale", currentScale, 0.25f, 4f) { v ->
+                                applyT8rinConfig(currentConfig.copy(frequency = t8rinPattern.defaultFrequency / v))
+                            }
+                        }
+
+                        if (t8rinPattern.hasRotation) {
+                            addFloatParam("Shader Rotation", currentConfig.shaderRotation, -180f, 180f) { v ->
+                                applyT8rinConfig(currentConfig.copy(shaderRotation = v))
+                            }
+                        }
+
+                        if (t8rinPattern.placement == com.astral.typer.utils.textures.T8rinPatternPlacement.Phase) {
+                            addFloatParam("Phase", currentConfig.phaseX, 0f, 1f) { v ->
+                                applyT8rinConfig(currentConfig.copy(phaseX = v))
+                            }
+                        } else if (t8rinPattern.placement == com.astral.typer.utils.textures.T8rinPatternPlacement.PhaseXY) {
+                            addFloatParam("Phase X", currentConfig.phaseX, 0f, 1f) { v ->
+                                applyT8rinConfig(currentConfig.copy(phaseX = v))
+                            }
+                            addFloatParam("Phase Y", currentConfig.phaseY, 0f, 1f) { v ->
+                                applyT8rinConfig(currentConfig.copy(phaseY = v))
+                            }
+                        }
+                    } else if (t8rinRaymarch != null) {
+                        settingsLayout.addView(TextView(this).apply {
+                            text = "Object Color"
+                            setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary))
+                            setPadding(0, 8, 0, 2)
+                        })
+                        settingsLayout.addView(createColorScroll(currentConfig.objectColor,
+                            { c -> applyT8rinConfig(currentConfig.copy(objectColor = c)); showTextureMenu() },
+                            { showColorWheelDialogForProperty(currentConfig.objectColor) { c -> applyT8rinConfig(currentConfig.copy(objectColor = c)); showTextureMenu() } }
+                        ))
+
+                        settingsLayout.addView(TextView(this).apply {
+                            text = "Background Color"
+                            setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary))
+                            setPadding(0, 8, 0, 2)
+                        })
+                        settingsLayout.addView(createColorScroll(currentConfig.backgroundColor,
+                            { c -> applyT8rinConfig(currentConfig.copy(backgroundColor = c)); showTextureMenu() },
+                            { showColorWheelDialogForProperty(currentConfig.backgroundColor) { c -> applyT8rinConfig(currentConfig.copy(backgroundColor = c)); showTextureMenu() } }
+                        ))
+
+                        if (t8rinRaymarch.hasInnerRadius) {
+                            addFloatParam("Inner Radius", currentConfig.innerRadius, 0.5f, 1.2f) { v ->
+                                applyT8rinConfig(currentConfig.copy(innerRadius = v))
+                            }
+                        }
+                        addFloatParam("Object Size", currentConfig.objectSize, 0.25f, 2.5f) { v ->
+                            applyT8rinConfig(currentConfig.copy(objectSize = v))
+                        }
+                        if (t8rinRaymarch.hasThickness) {
+                            addFloatParam("Thickness", currentConfig.thickness, 0.03f, 0.4f) { v ->
+                                applyT8rinConfig(currentConfig.copy(thickness = v))
+                            }
+                        }
+                        if (t8rinRaymarch.hasRoundness) {
+                            addFloatParam("Roundness", currentConfig.roundness, 0f, 0.2f) { v ->
+                                applyT8rinConfig(currentConfig.copy(roundness = v))
+                            }
+                        }
+                        if (t8rinRaymarch.hasRotation) {
+                            addFloatParam("Rotation X", currentConfig.rotationX, -180f, 180f) { v ->
+                                applyT8rinConfig(currentConfig.copy(rotationX = v))
+                            }
+                            addFloatParam("Rotation Y", currentConfig.rotationY, -180f, 180f) { v ->
+                                applyT8rinConfig(currentConfig.copy(rotationY = v))
+                            }
+                            addFloatParam("Rotation Z", currentConfig.rotationZ, -180f, 180f) { v ->
+                                applyT8rinConfig(currentConfig.copy(rotationZ = v))
+                            }
+                        }
+                        addFloatParam("Camera Distance", currentConfig.cameraDistance, 1.5f, 8f) { v ->
+                            applyT8rinConfig(currentConfig.copy(cameraDistance = v))
+                        }
+                        addFloatParam("Camera Yaw", currentConfig.cameraYaw, -180f, 180f) { v ->
+                            applyT8rinConfig(currentConfig.copy(cameraYaw = v))
+                        }
+                        addFloatParam("Camera Pitch", currentConfig.cameraPitch, -80f, 80f) { v ->
+                            applyT8rinConfig(currentConfig.copy(cameraPitch = v))
+                        }
+                        addFloatParam("Field of View", currentConfig.fieldOfView, 20f, 90f) { v ->
+                            applyT8rinConfig(currentConfig.copy(fieldOfView = v))
+                        }
+                        addFloatParam("Metallic", currentConfig.metallic, 0f, 1f) { v ->
+                            applyT8rinConfig(currentConfig.copy(metallic = v))
+                        }
+                        addFloatParam("Roughness", currentConfig.roughness, 0.03f, 1f) { v ->
+                            applyT8rinConfig(currentConfig.copy(roughness = v))
+                        }
+                        addFloatParam("Transmission", currentConfig.transmission, 0f, 1f) { v ->
+                            applyT8rinConfig(currentConfig.copy(transmission = v))
+                        }
+                        addFloatParam("Light Angle", currentConfig.lightAngle, -180f, 180f) { v ->
+                            applyT8rinConfig(currentConfig.copy(lightAngle = v))
+                        }
+                        addFloatParam("Light Elevation", currentConfig.lightElevation, -80f, 80f) { v ->
+                            applyT8rinConfig(currentConfig.copy(lightElevation = v))
+                        }
+                        if (t8rinRaymarch.hasCount) {
+                            addFloatParam("Count", currentConfig.count.toFloat(), 1f, 12f, integer = true) { v ->
+                                applyT8rinConfig(currentConfig.copy(count = v.toInt()))
+                            }
+                        }
+                    }
+
+                    val btnResetParams = android.widget.Button(this).apply {
+                        text = "Reset Params"
+                        setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+                        background = GradientDrawable().apply {
+                            setColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBgColor))
+                            setStroke(dpToPx(1), com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBorderColor))
+                            cornerRadius = dpToPx(8).toFloat()
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            setMargins(0, dpToPx(8), 0, dpToPx(6))
+                        }
+                        setOnClickListener {
+                            applyT8rinConfig(com.astral.typer.utils.textures.T8rinTextureConfig.defaultForId(patternName))
+                            showTextureMenu()
+                        }
+                    }
+                    settingsLayout.addView(btnResetParams)
+                }
+
                 val btnClear = android.widget.Button(this).apply {
                     text = "Clear Pattern"
                     setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
                     background = GradientDrawable().apply { setColor(Color.parseColor("#880000")); cornerRadius = dpToPx(8).toFloat() }
                     setOnClickListener {
                         stylableLayer.patternName = null
+                        stylableLayer.patternParams = null
                         canvasView.invalidate()
                         showTextureMenu()
                     }
@@ -4444,14 +4683,23 @@ class EditorActivity : AppCompatActivity() {
         val recyclerView = androidx.recyclerview.widget.RecyclerView(this).apply {
             layoutManager = androidx.recyclerview.widget.GridLayoutManager(this@EditorActivity, 4)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            setItemViewCacheSize(16)
         }
 
         val patterns = com.astral.typer.utils.PatternManager.listPatterns(this)
         val currentPatternName = stylableLayer.patternName
         recyclerView.adapter = PatternAdapter(lifecycleScope, patterns, currentPatternName) { selected ->
             stylableLayer.patternName = selected
+            if (com.astral.typer.utils.PatternManager.isT8rinPattern(selected)) {
+                stylableLayer.patternParams = com.astral.typer.utils.textures.T8rinTextureConfig.toJson(
+                    com.astral.typer.utils.textures.T8rinTextureConfig.defaultForId(selected)
+                )
+                stylableLayer.patternScale = 1.0f
+            } else {
+                stylableLayer.patternParams = null
+                if (stylableLayer.patternScale == 0f) stylableLayer.patternScale = 1.0f
+            }
             if (stylableLayer.patternAlpha == 0) stylableLayer.patternAlpha = 255
-            if (stylableLayer.patternScale == 0f) stylableLayer.patternScale = 1.0f
             canvasView.invalidate()
             showTextureMenu()
         }
@@ -10773,10 +11021,19 @@ class EditorActivity : AppCompatActivity() {
                 }
             ))
 
-            layout.addView(createSlider("Blur Radius", currentShadowRadius.toInt(), 50) {
+            val blurRadiusSlider = createSlider("Blur Radius", currentShadowRadius.toInt(), 50) {
                 stylableLayer.shadowRadius = it.toFloat()
                 canvasView.invalidate()
+            }
+            blurRadiusSlider.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    stylableLayer.shadowRadius = progress.toFloat()
+                    canvasView.invalidate()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
+            layout.addView(blurRadiusSlider)
             layout.addView(createSlider("DX", (currentShadowDx + 50).toInt(), 100) {
                 stylableLayer.shadowDx = (it - 50).toFloat()
                 canvasView.invalidate()
@@ -10785,7 +11042,7 @@ class EditorActivity : AppCompatActivity() {
                 stylableLayer.shadowDy = (it - 50).toFloat()
                 canvasView.invalidate()
             })
-            val thickSlider = createSlider("Thickness: ${stylableLayer.shadowThickness.toInt()}", stylableLayer.shadowThickness.toInt(), 150) { p ->
+            val thickSlider = createSlider("Thickness: ${stylableLayer.shadowThickness.toInt()}", stylableLayer.shadowThickness.toInt(), 300) { p ->
                 stylableLayer.shadowThickness = p.toFloat()
                 canvasView.invalidate()
             }
@@ -10879,6 +11136,16 @@ class EditorActivity : AppCompatActivity() {
                 angleSlider?.findViewWithTag<TextView>("SLIDER_LABEL")?.text = "Blur Angle: $p°"
                 canvasView.invalidate()
             }
+            val tvAngleLabel = angleSlider.findViewWithTag<TextView>("SLIDER_LABEL")
+            angleSlider.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    stylableLayer.motionShadowAngle = progress
+                    tvAngleLabel?.text = "Blur Angle: $progress°"
+                    canvasView.invalidate()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
             layout.addView(angleSlider)
 
             // Distance
@@ -10952,27 +11219,6 @@ class EditorActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
             layout.addView(thickSlider)
-
-            // Smoothness
-            var smoothnessSlider: View? = null
-            smoothnessSlider = createSlider("Shadow Smoothness: ${stylableLayer.motionShadowSmoothness}", stylableLayer.motionShadowSmoothness, 100) { p ->
-                val valClamped = kotlin.math.max(0, p)
-                stylableLayer.motionShadowSmoothness = valClamped
-                smoothnessSlider?.findViewWithTag<TextView>("SLIDER_LABEL")?.text = "Shadow Smoothness: $valClamped"
-                canvasView.invalidate()
-            }
-            val tvSmoothLabel = smoothnessSlider.findViewWithTag<TextView>("SLIDER_LABEL")
-            smoothnessSlider.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val valClamped = kotlin.math.max(0, progress)
-                    stylableLayer.motionShadowSmoothness = valClamped
-                    tvSmoothLabel?.text = "Shadow Smoothness: $valClamped"
-                    canvasView.invalidate()
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            })
-            layout.addView(smoothnessSlider)
 
             // Kernel Size (Iterations)
             var kernelSlider: View? = null

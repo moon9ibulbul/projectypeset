@@ -68,13 +68,6 @@
             android:layout_height="wrap_content"
             android:text="Pink"
             android:textColor="?attr/appTextColorPrimary"/>
-
-        <RadioButton
-            android:id="@+id/rbThemeLiquidGlass"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Liquid Glass"
-            android:textColor="?attr/appTextColorPrimary"/>
     </RadioGroup>
 
     <LinearLayout

@@ -171,6 +171,7 @@ object ProjectManager {
         val patternAlpha: Int? = null,
         val patternScale: Float? = null,
         val patternRotation: Float? = null,
+        val patternParams: String? = null,
 
         // Erase
         val eraseMaskPath: String? = null,
@@ -580,6 +581,7 @@ object ProjectManager {
                         patternAlpha = layer.patternAlpha,
                         patternScale = layer.patternScale,
                         patternRotation = layer.patternRotation,
+                        patternParams = layer.patternParams,
                         eraseMaskPath = erasePath,
                         erasePaths = erasePathModels,
                         currentEffect = layer.currentEffect.name, secondaryEffect = layer.secondaryEffect.name, tertiaryEffect = layer.tertiaryEffect.name, effectSeed = layer.effectSeed,
@@ -757,7 +759,7 @@ object ProjectManager {
                         isPerspective = layer.isPerspective, perspectivePoints = layer.perspectivePoints?.toList(),
                         isWarp = layer.isWarp, warpRows = layer.warpRows, warpCols = layer.warpCols, warpMesh = layer.warpMesh?.toList(),
                         texturePath = texPath, textureOffsetX = layer.textureOffsetX, textureOffsetY = layer.textureOffsetY,
-                        patternName = layer.patternName, patternColor = layer.patternColor, patternAlpha = layer.patternAlpha, patternScale = layer.patternScale, patternRotation = layer.patternRotation,
+                        patternName = layer.patternName, patternColor = layer.patternColor, patternAlpha = layer.patternAlpha, patternScale = layer.patternScale, patternRotation = layer.patternRotation, patternParams = layer.patternParams,
                         eraseMaskPath = erasePath,
                         erasePaths = erasePathModels,
                         currentEffect = layer.currentEffect.name, secondaryEffect = layer.secondaryEffect.name, tertiaryEffect = layer.tertiaryEffect.name, effectSeed = layer.effectSeed,
@@ -1648,6 +1650,7 @@ object ProjectManager {
             model.patternAlpha?.let { layer.patternAlpha = it }
             model.patternScale?.let { layer.patternScale = it }
             model.patternRotation?.let { layer.patternRotation = it }
+            layer.patternParams = model.patternParams
 
             if (model.eraseMaskPath != null) {
                 layer.eraseMask = imageMap[model.eraseMaskPath]?.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
@@ -1875,6 +1878,7 @@ object ProjectManager {
             model.patternAlpha?.let { layer.patternAlpha = it }
             model.patternScale?.let { layer.patternScale = it }
             model.patternRotation?.let { layer.patternRotation = it }
+            layer.patternParams = model.patternParams
             if (model.eraseMaskPath != null) {
                 layer.eraseMask = imageMap[model.eraseMaskPath]?.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
             }
@@ -3498,6 +3502,7 @@ object ProjectManager {
                         patternAlpha = layer.patternAlpha,
                         patternScale = layer.patternScale,
                         patternRotation = layer.patternRotation,
+                        patternParams = layer.patternParams,
                         eraseMaskPath = erasePath,
                         erasePaths = erasePathModels,
                         currentEffect = layer.currentEffect.name, secondaryEffect = layer.secondaryEffect.name, tertiaryEffect = layer.tertiaryEffect.name, effectSeed = layer.effectSeed,
@@ -3667,7 +3672,7 @@ object ProjectManager {
                         isPerspective = layer.isPerspective, perspectivePoints = layer.perspectivePoints?.toList(),
                         isWarp = layer.isWarp, warpRows = layer.warpRows, warpCols = layer.warpCols, warpMesh = layer.warpMesh?.toList(),
                         texturePath = texPath, textureOffsetX = layer.textureOffsetX, textureOffsetY = layer.textureOffsetY,
-                        patternName = layer.patternName, patternColor = layer.patternColor, patternAlpha = layer.patternAlpha, patternScale = layer.patternScale, patternRotation = layer.patternRotation,
+                        patternName = layer.patternName, patternColor = layer.patternColor, patternAlpha = layer.patternAlpha, patternScale = layer.patternScale, patternRotation = layer.patternRotation, patternParams = layer.patternParams,
                         eraseMaskPath = erasePath,
                         erasePaths = erasePathModels,
                         currentEffect = layer.currentEffect.name, secondaryEffect = layer.secondaryEffect.name, tertiaryEffect = layer.tertiaryEffect.name, effectSeed = layer.effectSeed,

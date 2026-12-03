@@ -656,19 +656,53 @@ class RecentActivity : AppCompatActivity() {
         return drawable
     }
 
+    private fun applyActionModeTheme() {
+        val surfaceColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appSurfaceColor)
+        val textColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appTextColorPrimary)
+        val iconTint = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        window.decorView.post {
+            val actionModeBar = findViewById<View>(androidx.appcompat.R.id.action_mode_bar)
+            actionModeBar?.setBackgroundColor(surfaceColor)
+            val closeBtn = findViewById<android.widget.ImageView>(androidx.appcompat.R.id.action_mode_close_button)
+            closeBtn?.setColorFilter(iconTint, android.graphics.PorterDuff.Mode.SRC_IN)
+            if (actionModeBar is android.view.ViewGroup) {
+                fun tintChildren(group: android.view.ViewGroup) {
+                    for (i in 0 until group.childCount) {
+                        when (val child = group.getChildAt(i)) {
+                            is TextView -> child.setTextColor(textColor)
+                            is android.widget.ImageView -> child.setColorFilter(iconTint, android.graphics.PorterDuff.Mode.SRC_IN)
+                            is android.view.ViewGroup -> tintChildren(child)
+                        }
+                    }
+                }
+                tintChildren(actionModeBar)
+            }
+        }
+    }
+
     private val actionModeCallback = object : ActionMode.Callback {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val renameItem = menu.add(0, 4, 0, "Rename")
             renameItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             getThemedDrawable(R.drawable.ic_square_pen)?.let { renameItem.setIcon(it) }
 
-            menu.add(0, 5, 0, "Auto Inpaint").setIcon(R.drawable.ic_magic_wand).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            menu.add(0, 1, 0, "Share").setIcon(android.R.drawable.ic_menu_share).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            menu.add(0, 3, 0, "Export to PDF").setIcon(android.R.drawable.ic_menu_save).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            val autoInpaintItem = menu.add(0, 5, 0, "Auto Inpaint")
+            autoInpaintItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            getThemedDrawable(R.drawable.ic_magic_wand)?.let { autoInpaintItem.setIcon(it) }
+
+            val shareItem = menu.add(0, 1, 0, "Share")
+            shareItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            getThemedDrawable(android.R.drawable.ic_menu_share)?.let { shareItem.setIcon(it) }
+
+            val exportPdfItem = menu.add(0, 3, 0, "Export to PDF")
+            exportPdfItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            getThemedDrawable(android.R.drawable.ic_menu_save)?.let { exportPdfItem.setIcon(it) }
 
             val removeItem = menu.add(0, 2, 0, "Remove")
             removeItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             getThemedDrawable(R.drawable.ic_trash)?.let { removeItem.setIcon(it) }
+
+            applyActionModeTheme()
             return true
         }
 
@@ -679,6 +713,7 @@ class RecentActivity : AppCompatActivity() {
             menu.findItem(3)?.isVisible = allFolders
             menu.findItem(4)?.isVisible = selectedFiles.size == 1
             menu.findItem(5)?.isVisible = allFolders || allProjects
+            applyActionModeTheme()
             return true
         }
 

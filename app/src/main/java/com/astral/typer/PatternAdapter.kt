@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.astral.typer.utils.PatternManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -23,10 +24,13 @@ class PatternAdapter(
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val imageView: ImageView = (view as ViewGroup).getChildAt(0) as ImageView
         val textView: android.widget.TextView = (view as ViewGroup).getChildAt(1) as android.widget.TextView
+        var loadJob: Job? = null
+        var boundPattern: String? = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val context = parent.context
+        val density = context.resources.displayMetrics.density
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = ViewGroup.LayoutParams(
@@ -37,15 +41,14 @@ class PatternAdapter(
             setPadding(4, 8, 4, 8)
         }
 
+        val thumbPx = (80 * density).toInt()
         val imageView = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                (100 * context.resources.displayMetrics.density).toInt(),
-                (100 * context.resources.displayMetrics.density).toInt()
-            )
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(thumbPx, thumbPx)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.DKGRAY)
-                cornerRadius = 4 * context.resources.displayMetrics.density
+                cornerRadius = 4 * density
             }
         }
         container.addView(imageView)
@@ -71,8 +74,9 @@ class PatternAdapter(
         val pattern = patterns[position]
         val context = holder.itemView.context
 
-        val filename = pattern.substringAfterLast("/").substringBeforeLast(".")
-        holder.textView.text = filename
+        holder.loadJob?.cancel()
+        holder.boundPattern = pattern
+        holder.textView.text = PatternManager.getDisplayName(pattern)
 
         if (pattern == selectedPattern) {
             holder.itemView.setBackgroundColor(Color.parseColor("#444444"))
@@ -80,18 +84,33 @@ class PatternAdapter(
             holder.itemView.setBackgroundColor(Color.TRANSPARENT)
         }
 
-        scope.launch {
-            val bitmap = withContext(Dispatchers.IO) {
-                PatternManager.getPatternSampleBitmap(context, pattern, Color.WHITE, 200)
-            }
-            withContext(Dispatchers.Main) {
-                holder.imageView.setImageBitmap(bitmap)
+        val cached = PatternManager.getCachedSampleBitmap(pattern, Color.WHITE, 160)
+        if (cached != null) {
+            holder.imageView.setImageBitmap(cached)
+        } else {
+            holder.imageView.setImageDrawable(null)
+            holder.loadJob = scope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    PatternManager.getPatternSampleBitmap(context, pattern, Color.WHITE, 160)
+                }
+                withContext(Dispatchers.Main) {
+                    if (holder.boundPattern == pattern) {
+                        holder.imageView.setImageBitmap(bitmap)
+                    }
+                }
             }
         }
 
         holder.itemView.setOnClickListener {
             onPatternSelected(pattern)
         }
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        super.onViewRecycled(holder)
+        holder.loadJob?.cancel()
+        holder.loadJob = null
+        holder.boundPattern = null
     }
 
     override fun getItemCount() = patterns.size

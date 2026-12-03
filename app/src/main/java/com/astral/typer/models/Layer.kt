@@ -89,6 +89,7 @@ interface StylableLayer {
     var patternAlpha: Int
     var patternScale: Float
     var patternRotation: Float
+    var patternParams: String?
 
     // Effects
     var currentEffect: TextEffectType

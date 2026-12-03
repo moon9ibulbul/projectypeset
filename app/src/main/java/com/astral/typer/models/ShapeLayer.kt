@@ -178,6 +178,7 @@ class ShapeLayer(
     override var patternAlpha: Int = 255
     override var patternScale: Float = 1.0f
     override var patternRotation: Float = 0f
+    override var patternParams: String? = null
 
     // Erase
     override var eraseMask: Bitmap? = null
@@ -492,6 +493,7 @@ class ShapeLayer(
         result = 31 * result + inkBleedRoughness.hashCode()
         result = 31 * result + inkBleedSeed
         result = 31 * result + (patternName?.hashCode() ?: 0)
+        result = 31 * result + (patternParams?.hashCode() ?: 0)
         result = 31 * result + (textureBitmap?.hashCode() ?: 0)
         return result
     }
@@ -1300,9 +1302,9 @@ class ShapeLayer(
                         if (patternName != null) {
                             val context = com.astral.typer.TyperApplication.instance
                             if (context != null) {
-                                val currentPatternHash = listOf(patternName, patternColor, patternScale, patternRotation, patternAlpha, textureOffsetX, textureOffsetY).hashCode()
+                                val currentPatternHash = listOf(patternName, patternColor, patternScale, patternRotation, patternAlpha, textureOffsetX, textureOffsetY, patternParams).hashCode()
                                 if (cachedPatternShader == null || cachedPatternHash != currentPatternHash) {
-                                    val patternBmp = com.astral.typer.utils.PatternManager.getPatternBitmap(context, patternName!!, patternColor)
+                                    val patternBmp = com.astral.typer.utils.PatternManager.getPatternBitmap(context, patternName!!, patternColor, patternParams)
                                     if (patternBmp != null) {
                                         val shader = android.graphics.BitmapShader(patternBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
                                         val matrix = Matrix()
@@ -1381,9 +1383,9 @@ class ShapeLayer(
                         if (patternName != null) {
                             val context = com.astral.typer.TyperApplication.instance
                             if (context != null) {
-                                val currentPatternHash = listOf(patternName, patternColor, patternScale, patternRotation, patternAlpha, textureOffsetX, textureOffsetY).hashCode()
+                                val currentPatternHash = listOf(patternName, patternColor, patternScale, patternRotation, patternAlpha, textureOffsetX, textureOffsetY, patternParams).hashCode()
                                 if (cachedPatternShader == null || cachedPatternHash != currentPatternHash) {
-                                    val patternBmp = com.astral.typer.utils.PatternManager.getPatternBitmap(context, patternName!!, patternColor)
+                                    val patternBmp = com.astral.typer.utils.PatternManager.getPatternBitmap(context, patternName!!, patternColor, patternParams)
                                     if (patternBmp != null) {
                                         val shader = android.graphics.BitmapShader(patternBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
                                         val matrix = Matrix()
@@ -3376,7 +3378,7 @@ class ShapeLayer(
         newLayer.isPerspective = isPerspective; newLayer.perspectivePoints = perspectivePoints?.clone()
         newLayer.isWarp = isWarp; newLayer.warpRows = warpRows; newLayer.warpCols = warpCols; newLayer.warpMesh = warpMesh?.clone()
         newLayer.textureBitmap = textureBitmap; newLayer.textureOffsetX = textureOffsetX; newLayer.textureOffsetY = textureOffsetY
-        newLayer.patternName = patternName; newLayer.patternColor = patternColor; newLayer.patternAlpha = patternAlpha; newLayer.patternScale = patternScale; newLayer.patternRotation = patternRotation
+        newLayer.patternName = patternName; newLayer.patternColor = patternColor; newLayer.patternAlpha = patternAlpha; newLayer.patternScale = patternScale; newLayer.patternRotation = patternRotation; newLayer.patternParams = patternParams
         if (eraseMask != null) newLayer.eraseMask = eraseMask!!.copy(eraseMask!!.config, true)
         for (p in erasePaths) newLayer.erasePaths.add(ErasePathData(Path(p.path), p.size, p.opacity, p.hardness, p.points.toList()))
         newLayer.currentEffect = currentEffect; newLayer.secondaryEffect = secondaryEffect; newLayer.tertiaryEffect = tertiaryEffect; newLayer.blurRadius = blurRadius; newLayer.isGradientBlur = isGradientBlur; newLayer.blurLeft = blurLeft; newLayer.blurRight = blurRight; newLayer.blurAngle = blurAngle; newLayer.longShadowLength = longShadowLength; newLayer.longShadowColor = longShadowColor; newLayer.longShadowAngle = longShadowAngle; newLayer.motionBlurLength = motionBlurLength; newLayer.motionBlurAngle = motionBlurAngle

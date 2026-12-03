@@ -504,6 +504,7 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
     override var patternAlpha: Int = 255
     override var patternScale: Float = 1f
     override var patternRotation: Float = 0f
+    override var patternParams: String? = null
 
     override var currentEffect: TextEffectType = TextEffectType.NONE
     override var secondaryEffect: TextEffectType = TextEffectType.NONE
