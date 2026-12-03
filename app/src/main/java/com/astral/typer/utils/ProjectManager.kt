@@ -269,6 +269,25 @@ object ProjectManager {
         val speedLineColor: Int? = null,
         val speedLineAngle: Float? = null,
 
+        // Noise
+        val noiseType: Int? = null,
+        val noiseSeed: Int? = null,
+        val noiseFrequency: Float? = null,
+        val noiseColor: Int? = null,
+        val noiseOpacity: Float? = null,
+        val noiseThreshold: Float? = null,
+        val noiseFractalType: Int? = null,
+        val noiseFractalOctaves: Int? = null,
+        val noiseFractalLacunarity: Float? = null,
+        val noiseFractalGain: Float? = null,
+        val noiseFractalWeightedStrength: Float? = null,
+        val noiseFractalPingPongStrength: Float? = null,
+        val noiseCellularDistanceFunction: Int? = null,
+        val noiseCellularReturnType: Int? = null,
+        val noiseCellularJitter: Float? = null,
+        val noiseDomainWarpType: Int? = null,
+        val noiseDomainWarpAmp: Float? = null,
+
         // Text Tail
         val tailLength: Float? = null,
         val tailWavyIntensity: Float? = null,
@@ -671,6 +690,24 @@ object ProjectManager {
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
 
+                        noiseType = layer.noiseType,
+                        noiseSeed = layer.noiseSeed,
+                        noiseFrequency = layer.noiseFrequency,
+                        noiseColor = layer.noiseColor,
+                        noiseOpacity = layer.noiseOpacity,
+                        noiseThreshold = layer.noiseThreshold,
+                        noiseFractalType = layer.noiseFractalType,
+                        noiseFractalOctaves = layer.noiseFractalOctaves,
+                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
+                        noiseFractalGain = layer.noiseFractalGain,
+                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
+                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
+                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
+                        noiseCellularReturnType = layer.noiseCellularReturnType,
+                        noiseCellularJitter = layer.noiseCellularJitter,
+                        noiseDomainWarpType = layer.noiseDomainWarpType,
+                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
+
                         // Text Tail
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,
@@ -836,6 +873,24 @@ object ProjectManager {
                         speedLineAdditional = layer.speedLineAdditional,
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
+
+                        noiseType = layer.noiseType,
+                        noiseSeed = layer.noiseSeed,
+                        noiseFrequency = layer.noiseFrequency,
+                        noiseColor = layer.noiseColor,
+                        noiseOpacity = layer.noiseOpacity,
+                        noiseThreshold = layer.noiseThreshold,
+                        noiseFractalType = layer.noiseFractalType,
+                        noiseFractalOctaves = layer.noiseFractalOctaves,
+                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
+                        noiseFractalGain = layer.noiseFractalGain,
+                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
+                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
+                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
+                        noiseCellularReturnType = layer.noiseCellularReturnType,
+                        noiseCellularJitter = layer.noiseCellularJitter,
+                        noiseDomainWarpType = layer.noiseDomainWarpType,
+                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
 
                         // Text Tail
                         tailLength = layer.tailLength,
@@ -1778,6 +1833,24 @@ object ProjectManager {
             model.speedLineColor?.let { layer.speedLineColor = it }
             model.speedLineAngle?.let { layer.speedLineAngle = it }
 
+            model.noiseType?.let { layer.noiseType = it }
+            model.noiseSeed?.let { layer.noiseSeed = it }
+            model.noiseFrequency?.let { layer.noiseFrequency = it }
+            model.noiseColor?.let { layer.noiseColor = it }
+            model.noiseOpacity?.let { layer.noiseOpacity = it }
+            model.noiseThreshold?.let { layer.noiseThreshold = it }
+            model.noiseFractalType?.let { layer.noiseFractalType = it }
+            model.noiseFractalOctaves?.let { layer.noiseFractalOctaves = it }
+            model.noiseFractalLacunarity?.let { layer.noiseFractalLacunarity = it }
+            model.noiseFractalGain?.let { layer.noiseFractalGain = it }
+            model.noiseFractalWeightedStrength?.let { layer.noiseFractalWeightedStrength = it }
+            model.noiseFractalPingPongStrength?.let { layer.noiseFractalPingPongStrength = it }
+            model.noiseCellularDistanceFunction?.let { layer.noiseCellularDistanceFunction = it }
+            model.noiseCellularReturnType?.let { layer.noiseCellularReturnType = it }
+            model.noiseCellularJitter?.let { layer.noiseCellularJitter = it }
+            model.noiseDomainWarpType?.let { layer.noiseDomainWarpType = it }
+            model.noiseDomainWarpAmp?.let { layer.noiseDomainWarpAmp = it }
+
             // Text Tail
             model.tailLength?.let { layer.tailLength = it }
             model.tailWavyIntensity?.let { layer.tailWavyIntensity = it }
@@ -1996,6 +2069,24 @@ object ProjectManager {
             model.speedLineAdditional?.let { layer.speedLineAdditional = it }
             model.speedLineColor?.let { layer.speedLineColor = it }
             model.speedLineAngle?.let { layer.speedLineAngle = it }
+
+            model.noiseType?.let { layer.noiseType = it }
+            model.noiseSeed?.let { layer.noiseSeed = it }
+            model.noiseFrequency?.let { layer.noiseFrequency = it }
+            model.noiseColor?.let { layer.noiseColor = it }
+            model.noiseOpacity?.let { layer.noiseOpacity = it }
+            model.noiseThreshold?.let { layer.noiseThreshold = it }
+            model.noiseFractalType?.let { layer.noiseFractalType = it }
+            model.noiseFractalOctaves?.let { layer.noiseFractalOctaves = it }
+            model.noiseFractalLacunarity?.let { layer.noiseFractalLacunarity = it }
+            model.noiseFractalGain?.let { layer.noiseFractalGain = it }
+            model.noiseFractalWeightedStrength?.let { layer.noiseFractalWeightedStrength = it }
+            model.noiseFractalPingPongStrength?.let { layer.noiseFractalPingPongStrength = it }
+            model.noiseCellularDistanceFunction?.let { layer.noiseCellularDistanceFunction = it }
+            model.noiseCellularReturnType?.let { layer.noiseCellularReturnType = it }
+            model.noiseCellularJitter?.let { layer.noiseCellularJitter = it }
+            model.noiseDomainWarpType?.let { layer.noiseDomainWarpType = it }
+            model.noiseDomainWarpAmp?.let { layer.noiseDomainWarpAmp = it }
 
             // Text Tail
             model.tailLength?.let { layer.tailLength = it }
@@ -3587,6 +3678,24 @@ object ProjectManager {
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
 
+                        noiseType = layer.noiseType,
+                        noiseSeed = layer.noiseSeed,
+                        noiseFrequency = layer.noiseFrequency,
+                        noiseColor = layer.noiseColor,
+                        noiseOpacity = layer.noiseOpacity,
+                        noiseThreshold = layer.noiseThreshold,
+                        noiseFractalType = layer.noiseFractalType,
+                        noiseFractalOctaves = layer.noiseFractalOctaves,
+                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
+                        noiseFractalGain = layer.noiseFractalGain,
+                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
+                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
+                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
+                        noiseCellularReturnType = layer.noiseCellularReturnType,
+                        noiseCellularJitter = layer.noiseCellularJitter,
+                        noiseDomainWarpType = layer.noiseDomainWarpType,
+                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
+
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,
                         tailAngle = layer.tailAngle,
@@ -3744,6 +3853,24 @@ object ProjectManager {
                         speedLineAdditional = layer.speedLineAdditional,
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
+
+                        noiseType = layer.noiseType,
+                        noiseSeed = layer.noiseSeed,
+                        noiseFrequency = layer.noiseFrequency,
+                        noiseColor = layer.noiseColor,
+                        noiseOpacity = layer.noiseOpacity,
+                        noiseThreshold = layer.noiseThreshold,
+                        noiseFractalType = layer.noiseFractalType,
+                        noiseFractalOctaves = layer.noiseFractalOctaves,
+                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
+                        noiseFractalGain = layer.noiseFractalGain,
+                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
+                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
+                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
+                        noiseCellularReturnType = layer.noiseCellularReturnType,
+                        noiseCellularJitter = layer.noiseCellularJitter,
+                        noiseDomainWarpType = layer.noiseDomainWarpType,
+                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
 
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,

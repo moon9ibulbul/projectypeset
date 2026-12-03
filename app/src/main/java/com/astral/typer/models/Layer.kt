@@ -214,6 +214,25 @@ interface StylableLayer {
     var speedLineColor: Int
     var speedLineAngle: Float
 
+    // Noise
+    var noiseType: Int
+    var noiseSeed: Int
+    var noiseFrequency: Float
+    var noiseColor: Int
+    var noiseOpacity: Float
+    var noiseThreshold: Float
+    var noiseFractalType: Int
+    var noiseFractalOctaves: Int
+    var noiseFractalLacunarity: Float
+    var noiseFractalGain: Float
+    var noiseFractalWeightedStrength: Float
+    var noiseFractalPingPongStrength: Float
+    var noiseCellularDistanceFunction: Int
+    var noiseCellularReturnType: Int
+    var noiseCellularJitter: Float
+    var noiseDomainWarpType: Int
+    var noiseDomainWarpAmp: Float
+
     // Text Tail
     var tailLength: Float
     var tailWavyIntensity: Float

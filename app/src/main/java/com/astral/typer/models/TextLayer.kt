@@ -466,6 +466,25 @@ class TextLayer(
     override var speedLineColor: Int = android.graphics.Color.BLACK
     override var speedLineAngle: Float = 0f
 
+    // Noise
+    override var noiseType: Int = 0
+    override var noiseSeed: Int = 1337
+    override var noiseFrequency: Float = 0.05f
+    override var noiseColor: Int = android.graphics.Color.BLACK
+    override var noiseOpacity: Float = 1.0f
+    override var noiseThreshold: Float = 0.35f
+    override var noiseFractalType: Int = 0
+    override var noiseFractalOctaves: Int = 3
+    override var noiseFractalLacunarity: Float = 2.0f
+    override var noiseFractalGain: Float = 0.5f
+    override var noiseFractalWeightedStrength: Float = 0.0f
+    override var noiseFractalPingPongStrength: Float = 2.0f
+    override var noiseCellularDistanceFunction: Int = 1
+    override var noiseCellularReturnType: Int = 1
+    override var noiseCellularJitter: Float = 1.0f
+    override var noiseDomainWarpType: Int = 0
+    override var noiseDomainWarpAmp: Float = 0.0f
+
     // Text Tail
     override var tailLength: Float = 0f
     override var tailWavyIntensity: Float = 0f
@@ -549,6 +568,12 @@ class TextLayer(
     var cachedSpeedLinePath: Path? = null
     @Transient
     var cachedSpeedLineHash: Int = 0
+
+    // Caching for Noise Bitmap
+    @Transient
+    var cachedNoiseBitmap: Bitmap? = null
+    @Transient
+    var cachedNoiseHash: Int = 0
 
     // Base Content Caching for Warp & Perspective optimization (Dual-slot for skipEffects)
     @Transient
@@ -867,6 +892,25 @@ class TextLayer(
         result = 31 * result + speedLineAdditional.hashCode()
         result = 31 * result + speedLineColor.hashCode()
         result = 31 * result + speedLineAngle.hashCode()
+
+        // Noise
+        result = 31 * result + noiseType
+        result = 31 * result + noiseSeed
+        result = 31 * result + noiseFrequency.hashCode()
+        result = 31 * result + noiseColor
+        result = 31 * result + noiseOpacity.hashCode()
+        result = 31 * result + noiseThreshold.hashCode()
+        result = 31 * result + noiseFractalType
+        result = 31 * result + noiseFractalOctaves
+        result = 31 * result + noiseFractalLacunarity.hashCode()
+        result = 31 * result + noiseFractalGain.hashCode()
+        result = 31 * result + noiseFractalWeightedStrength.hashCode()
+        result = 31 * result + noiseFractalPingPongStrength.hashCode()
+        result = 31 * result + noiseCellularDistanceFunction
+        result = 31 * result + noiseCellularReturnType
+        result = 31 * result + noiseCellularJitter.hashCode()
+        result = 31 * result + noiseDomainWarpType
+        result = 31 * result + noiseDomainWarpAmp.hashCode()
 
         // Bevel & Emboss
         result = 31 * result + bevelDepth.hashCode()
@@ -1561,6 +1605,25 @@ class TextLayer(
         newLayer.speedLineColor = this.speedLineColor
         newLayer.speedLineAngle = this.speedLineAngle
 
+        // Noise
+        newLayer.noiseType = this.noiseType
+        newLayer.noiseSeed = this.noiseSeed
+        newLayer.noiseFrequency = this.noiseFrequency
+        newLayer.noiseColor = this.noiseColor
+        newLayer.noiseOpacity = this.noiseOpacity
+        newLayer.noiseThreshold = this.noiseThreshold
+        newLayer.noiseFractalType = this.noiseFractalType
+        newLayer.noiseFractalOctaves = this.noiseFractalOctaves
+        newLayer.noiseFractalLacunarity = this.noiseFractalLacunarity
+        newLayer.noiseFractalGain = this.noiseFractalGain
+        newLayer.noiseFractalWeightedStrength = this.noiseFractalWeightedStrength
+        newLayer.noiseFractalPingPongStrength = this.noiseFractalPingPongStrength
+        newLayer.noiseCellularDistanceFunction = this.noiseCellularDistanceFunction
+        newLayer.noiseCellularReturnType = this.noiseCellularReturnType
+        newLayer.noiseCellularJitter = this.noiseCellularJitter
+        newLayer.noiseDomainWarpType = this.noiseDomainWarpType
+        newLayer.noiseDomainWarpAmp = this.noiseDomainWarpAmp
+
         // Text Tail
         newLayer.tailLength = this.tailLength
         newLayer.tailWavyIntensity = this.tailWavyIntensity
@@ -2217,19 +2280,21 @@ class TextLayer(
         }
         val hasLayerErase = eraseMask != null || activeErasePath != null
         val hasLayerSpeedLine = !skipEffects && (currentEffect == TextEffectType.SPEED_LINE || secondaryEffect == TextEffectType.SPEED_LINE || tertiaryEffect == TextEffectType.SPEED_LINE)
+        val hasLayerNoise = !skipEffects && (currentEffect == TextEffectType.NOISE || secondaryEffect == TextEffectType.NOISE || tertiaryEffect == TextEffectType.NOISE)
         val needsSaveLayer = layerPaint.alpha < 255 ||
                 blendMode != "NORMAL" ||
                 isOpacityGradient ||
                 hasLayerErase ||
                 (isWarpActive && (erasePaths.isNotEmpty() || activeErasePath != null)) ||
                 hasLayerSpeedLine ||
+                hasLayerNoise ||
                 patternName != null
         val saveCount = if (needsSaveLayer) canvas.saveLayer(bounds, layerPaint) else canvas.save()
 
         val activeEffects = mutableListOf<TextEffectType>()
-        if (currentEffect != TextEffectType.NONE && currentEffect != TextEffectType.MULTI_GRADIENT && currentEffect != TextEffectType.SPEED_LINE && currentEffect != TextEffectType.WOOD_SCRATCH && currentEffect != TextEffectType.TEXT_TAIL) activeEffects.add(currentEffect)
-        if (secondaryEffect != TextEffectType.NONE && secondaryEffect != TextEffectType.MULTI_GRADIENT && secondaryEffect != TextEffectType.SPEED_LINE && secondaryEffect != TextEffectType.WOOD_SCRATCH && secondaryEffect != TextEffectType.TEXT_TAIL) activeEffects.add(secondaryEffect)
-        if (tertiaryEffect != TextEffectType.NONE && tertiaryEffect != TextEffectType.MULTI_GRADIENT && tertiaryEffect != TextEffectType.SPEED_LINE && tertiaryEffect != TextEffectType.WOOD_SCRATCH && tertiaryEffect != TextEffectType.TEXT_TAIL) activeEffects.add(tertiaryEffect)
+        if (currentEffect != TextEffectType.NONE && currentEffect != TextEffectType.MULTI_GRADIENT && currentEffect != TextEffectType.SPEED_LINE && currentEffect != TextEffectType.WOOD_SCRATCH && currentEffect != TextEffectType.TEXT_TAIL && currentEffect != TextEffectType.NOISE) activeEffects.add(currentEffect)
+        if (secondaryEffect != TextEffectType.NONE && secondaryEffect != TextEffectType.MULTI_GRADIENT && secondaryEffect != TextEffectType.SPEED_LINE && secondaryEffect != TextEffectType.WOOD_SCRATCH && secondaryEffect != TextEffectType.TEXT_TAIL && secondaryEffect != TextEffectType.NOISE) activeEffects.add(secondaryEffect)
+        if (tertiaryEffect != TextEffectType.NONE && tertiaryEffect != TextEffectType.MULTI_GRADIENT && tertiaryEffect != TextEffectType.SPEED_LINE && tertiaryEffect != TextEffectType.WOOD_SCRATCH && tertiaryEffect != TextEffectType.TEXT_TAIL && tertiaryEffect != TextEffectType.NOISE) activeEffects.add(tertiaryEffect)
 
         if (halftoneType == "INNER") {
             activeEffects.removeAll { it == TextEffectType.HALFTONE }
@@ -4100,8 +4165,9 @@ class TextLayer(
             } else {
                 val drawFillContent = { fillCanvas: Canvas ->
                     val hasSpeedLine = !skipEffects && (currentEffect == TextEffectType.SPEED_LINE || secondaryEffect == TextEffectType.SPEED_LINE || tertiaryEffect == TextEffectType.SPEED_LINE)
-                    var speedLineSuccess = false
-                    if (hasSpeedLine) {
+                    val hasNoise = !skipEffects && (currentEffect == TextEffectType.NOISE || secondaryEffect == TextEffectType.NOISE || tertiaryEffect == TextEffectType.NOISE)
+                    var fillOverlaySuccess = false
+                    if (hasSpeedLine || hasNoise) {
                         try {
                             val slMargin = 20f
                             val sc = fillCanvas.saveLayer(-slMargin, -slMargin, w + slMargin, h + slMargin, null)
@@ -4139,41 +4205,74 @@ class TextLayer(
                         drawLayoutSafe(fillCanvas, true)
                         drawTailPath(fillCanvas, paint)
 
-                        val linePaint = android.graphics.Paint().apply {
-                            color = speedLineColor
-                            style = android.graphics.Paint.Style.FILL
-                            isAntiAlias = true
-                            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
-                        }
+                        if (hasSpeedLine) {
+                            val linePaint = android.graphics.Paint().apply {
+                                color = speedLineColor
+                                style = android.graphics.Paint.Style.FILL
+                                isAntiAlias = true
+                                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+                            }
 
-                        val speedHash = com.astral.typer.utils.SpeedLineHelper.calculateSpeedLineHash(
-                            w, h, speedLineType, speedLineWidth, speedLineHeight,
-                            speedLineCount, speedLineThickness, speedLineLength,
-                            speedLineAdditional, speedLineAngle, effectSeed, viewScale
-                        )
-                        if (cachedSpeedLinePath == null || cachedSpeedLineHash != speedHash) {
-                            cachedSpeedLinePath = com.astral.typer.utils.SpeedLineHelper.generateSpeedLinePath(
+                            val speedHash = com.astral.typer.utils.SpeedLineHelper.calculateSpeedLineHash(
                                 w, h, speedLineType, speedLineWidth, speedLineHeight,
                                 speedLineCount, speedLineThickness, speedLineLength,
                                 speedLineAdditional, speedLineAngle, effectSeed, viewScale
                             )
-                            cachedSpeedLineHash = speedHash
+                            if (cachedSpeedLinePath == null || cachedSpeedLineHash != speedHash) {
+                                cachedSpeedLinePath = com.astral.typer.utils.SpeedLineHelper.generateSpeedLinePath(
+                                    w, h, speedLineType, speedLineWidth, speedLineHeight,
+                                    speedLineCount, speedLineThickness, speedLineLength,
+                                    speedLineAdditional, speedLineAngle, effectSeed, viewScale
+                                )
+                                cachedSpeedLineHash = speedHash
+                            }
+
+                            cachedSpeedLinePath?.let { path ->
+                                fillCanvas.drawPath(path, linePaint)
+                            }
                         }
 
-                        cachedSpeedLinePath?.let { path ->
-                            fillCanvas.drawPath(path, linePaint)
+                        if (hasNoise && w > 0f && h > 0f) {
+                            val nOffX = if (isCharByChar) charLeft else 0f
+                            val nOffY = if (isCharByChar) charTop else 0f
+                            val noiseHash = com.astral.typer.utils.NoiseHelper.calculateNoiseHash(
+                                w, h, noiseSeed, noiseFrequency, noiseType,
+                                noiseFractalType, noiseFractalOctaves, noiseFractalLacunarity,
+                                noiseFractalGain, noiseFractalWeightedStrength, noiseFractalPingPongStrength,
+                                noiseCellularDistanceFunction, noiseCellularReturnType, noiseCellularJitter,
+                                noiseDomainWarpType, noiseDomainWarpAmp, noiseColor, noiseOpacity,
+                                noiseThreshold, nOffX, nOffY
+                            )
+                            if (cachedNoiseBitmap == null || cachedNoiseHash != noiseHash) {
+                                cachedNoiseBitmap = com.astral.typer.utils.NoiseHelper.generateNoiseBitmap(
+                                    w, h, noiseSeed, noiseFrequency, noiseType,
+                                    noiseFractalType, noiseFractalOctaves, noiseFractalLacunarity,
+                                    noiseFractalGain, noiseFractalWeightedStrength, noiseFractalPingPongStrength,
+                                    noiseCellularDistanceFunction, noiseCellularReturnType, noiseCellularJitter,
+                                    noiseDomainWarpType, noiseDomainWarpAmp, noiseColor, noiseOpacity,
+                                    noiseThreshold, nOffX, nOffY
+                                )
+                                cachedNoiseHash = noiseHash
+                            }
+                            cachedNoiseBitmap?.let { noiseBmp ->
+                                val noisePaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+                                }
+                                fillCanvas.drawBitmap(noiseBmp, null, android.graphics.RectF(0f, 0f, w, h), noisePaint)
+                            }
                         }
+
                         fillCanvas.restoreToCount(sc)
                         paint.color = prevColor
                         paint.shader = prevShader
                         paint.alpha = prevAlpha
-                        speedLineSuccess = true
+                        fillOverlaySuccess = true
                         } catch (e: Throwable) {
-                            speedLineSuccess = false
+                            fillOverlaySuccess = false
                         }
                     }
 
-                    if (!hasSpeedLine || !speedLineSuccess) {
+                    if (!(hasSpeedLine || hasNoise) || !fillOverlaySuccess) {
                         val hasMultiGradient = currentEffect == TextEffectType.MULTI_GRADIENT || secondaryEffect == TextEffectType.MULTI_GRADIENT || tertiaryEffect == TextEffectType.MULTI_GRADIENT
                         if (hasMultiGradient) {
                             val mShader = if (isCharByChar) {
@@ -4638,9 +4737,9 @@ class TextLayer(
 
         // Setup effects chain
         val activeEffects = mutableListOf<TextEffectType>()
-        if (currentEffect != TextEffectType.NONE && currentEffect != TextEffectType.MULTI_GRADIENT && currentEffect != TextEffectType.SPEED_LINE && currentEffect != TextEffectType.WOOD_SCRATCH && currentEffect != TextEffectType.TEXT_TAIL) activeEffects.add(currentEffect)
-        if (secondaryEffect != TextEffectType.NONE && secondaryEffect != TextEffectType.MULTI_GRADIENT && secondaryEffect != TextEffectType.SPEED_LINE && secondaryEffect != TextEffectType.WOOD_SCRATCH && secondaryEffect != TextEffectType.TEXT_TAIL) activeEffects.add(secondaryEffect)
-        if (tertiaryEffect != TextEffectType.NONE && tertiaryEffect != TextEffectType.MULTI_GRADIENT && tertiaryEffect != TextEffectType.SPEED_LINE && tertiaryEffect != TextEffectType.WOOD_SCRATCH && tertiaryEffect != TextEffectType.TEXT_TAIL) activeEffects.add(tertiaryEffect)
+        if (currentEffect != TextEffectType.NONE && currentEffect != TextEffectType.MULTI_GRADIENT && currentEffect != TextEffectType.SPEED_LINE && currentEffect != TextEffectType.WOOD_SCRATCH && currentEffect != TextEffectType.TEXT_TAIL && currentEffect != TextEffectType.NOISE) activeEffects.add(currentEffect)
+        if (secondaryEffect != TextEffectType.NONE && secondaryEffect != TextEffectType.MULTI_GRADIENT && secondaryEffect != TextEffectType.SPEED_LINE && secondaryEffect != TextEffectType.WOOD_SCRATCH && secondaryEffect != TextEffectType.TEXT_TAIL && secondaryEffect != TextEffectType.NOISE) activeEffects.add(secondaryEffect)
+        if (tertiaryEffect != TextEffectType.NONE && tertiaryEffect != TextEffectType.MULTI_GRADIENT && tertiaryEffect != TextEffectType.SPEED_LINE && tertiaryEffect != TextEffectType.WOOD_SCRATCH && tertiaryEffect != TextEffectType.TEXT_TAIL && tertiaryEffect != TextEffectType.NOISE) activeEffects.add(tertiaryEffect)
 
         if (halftoneType == "INNER") {
             activeEffects.removeAll { it == TextEffectType.HALFTONE }
@@ -6003,7 +6102,7 @@ class TextLayer(
                 TextEffectType.TEXT_TAIL -> {
                     drawInner(targetCanvas)
                 }
-                TextEffectType.SPEED_LINE -> {
+                TextEffectType.SPEED_LINE, TextEffectType.NOISE -> {
                     drawInner(targetCanvas)
                 }
                 else -> {
