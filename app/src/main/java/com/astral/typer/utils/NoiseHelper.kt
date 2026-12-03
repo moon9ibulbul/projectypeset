@@ -2,8 +2,71 @@ package com.astral.typer.utils
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.astral.typer.models.StylableLayer
 import kotlin.math.ceil
 import kotlin.math.max
+
+data class NoiseEffectModel(
+    val noiseType: Int? = 0,
+    val noiseSeed: Int? = 1337,
+    val noiseFrequency: Float? = 0.05f,
+    val noiseColor: Int? = Color.BLACK,
+    val noiseOpacity: Float? = 1.0f,
+    val noiseThreshold: Float? = 0.35f,
+    val noiseFractalType: Int? = 0,
+    val noiseFractalOctaves: Int? = 3,
+    val noiseFractalLacunarity: Float? = 2.0f,
+    val noiseFractalGain: Float? = 0.5f,
+    val noiseFractalWeightedStrength: Float? = 0.0f,
+    val noiseFractalPingPongStrength: Float? = 2.0f,
+    val noiseCellularDistanceFunction: Int? = 1,
+    val noiseCellularReturnType: Int? = 1,
+    val noiseCellularJitter: Float? = 1.0f,
+    val noiseDomainWarpType: Int? = 0,
+    val noiseDomainWarpAmp: Float? = 0.0f
+) {
+    fun applyTo(layer: StylableLayer) {
+        noiseType?.let { layer.noiseType = it }
+        noiseSeed?.let { layer.noiseSeed = it }
+        noiseFrequency?.let { layer.noiseFrequency = it }
+        noiseColor?.let { layer.noiseColor = it }
+        noiseOpacity?.let { layer.noiseOpacity = it }
+        noiseThreshold?.let { layer.noiseThreshold = it }
+        noiseFractalType?.let { layer.noiseFractalType = it }
+        noiseFractalOctaves?.let { layer.noiseFractalOctaves = it }
+        noiseFractalLacunarity?.let { layer.noiseFractalLacunarity = it }
+        noiseFractalGain?.let { layer.noiseFractalGain = it }
+        noiseFractalWeightedStrength?.let { layer.noiseFractalWeightedStrength = it }
+        noiseFractalPingPongStrength?.let { layer.noiseFractalPingPongStrength = it }
+        noiseCellularDistanceFunction?.let { layer.noiseCellularDistanceFunction = it }
+        noiseCellularReturnType?.let { layer.noiseCellularReturnType = it }
+        noiseCellularJitter?.let { layer.noiseCellularJitter = it }
+        noiseDomainWarpType?.let { layer.noiseDomainWarpType = it }
+        noiseDomainWarpAmp?.let { layer.noiseDomainWarpAmp = it }
+    }
+
+    companion object {
+        fun fromLayer(layer: StylableLayer): NoiseEffectModel = NoiseEffectModel(
+            noiseType = layer.noiseType,
+            noiseSeed = layer.noiseSeed,
+            noiseFrequency = layer.noiseFrequency,
+            noiseColor = layer.noiseColor,
+            noiseOpacity = layer.noiseOpacity,
+            noiseThreshold = layer.noiseThreshold,
+            noiseFractalType = layer.noiseFractalType,
+            noiseFractalOctaves = layer.noiseFractalOctaves,
+            noiseFractalLacunarity = layer.noiseFractalLacunarity,
+            noiseFractalGain = layer.noiseFractalGain,
+            noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
+            noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
+            noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
+            noiseCellularReturnType = layer.noiseCellularReturnType,
+            noiseCellularJitter = layer.noiseCellularJitter,
+            noiseDomainWarpType = layer.noiseDomainWarpType,
+            noiseDomainWarpAmp = layer.noiseDomainWarpAmp
+        )
+    }
+}
 
 object NoiseHelper {
 

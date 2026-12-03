@@ -347,23 +347,7 @@ object StyleManager {
         val speedLineAngle: Float? = 0f,
 
         // Noise
-        val noiseType: Int? = 0,
-        val noiseSeed: Int? = 1337,
-        val noiseFrequency: Float? = 0.05f,
-        val noiseColor: Int? = Color.BLACK,
-        val noiseOpacity: Float? = 1.0f,
-        val noiseThreshold: Float? = 0.35f,
-        val noiseFractalType: Int? = 0,
-        val noiseFractalOctaves: Int? = 3,
-        val noiseFractalLacunarity: Float? = 2.0f,
-        val noiseFractalGain: Float? = 0.5f,
-        val noiseFractalWeightedStrength: Float? = 0.0f,
-        val noiseFractalPingPongStrength: Float? = 2.0f,
-        val noiseCellularDistanceFunction: Int? = 1,
-        val noiseCellularReturnType: Int? = 1,
-        val noiseCellularJitter: Float? = 1.0f,
-        val noiseDomainWarpType: Int? = 0,
-        val noiseDomainWarpAmp: Float? = 0.0f,
+        val noiseEffect: NoiseEffectModel? = null,
 
         // Perspective
         val isPerspective: Boolean = false,
@@ -572,23 +556,7 @@ object StyleManager {
             speedLineColor = l.speedLineColor,
             speedLineAngle = l.speedLineAngle,
 
-            noiseType = l.noiseType,
-            noiseSeed = l.noiseSeed,
-            noiseFrequency = l.noiseFrequency,
-            noiseColor = l.noiseColor,
-            noiseOpacity = l.noiseOpacity,
-            noiseThreshold = l.noiseThreshold,
-            noiseFractalType = l.noiseFractalType,
-            noiseFractalOctaves = l.noiseFractalOctaves,
-            noiseFractalLacunarity = l.noiseFractalLacunarity,
-            noiseFractalGain = l.noiseFractalGain,
-            noiseFractalWeightedStrength = l.noiseFractalWeightedStrength,
-            noiseFractalPingPongStrength = l.noiseFractalPingPongStrength,
-            noiseCellularDistanceFunction = l.noiseCellularDistanceFunction,
-            noiseCellularReturnType = l.noiseCellularReturnType,
-            noiseCellularJitter = l.noiseCellularJitter,
-            noiseDomainWarpType = l.noiseDomainWarpType,
-            noiseDomainWarpAmp = l.noiseDomainWarpAmp,
+            noiseEffect = NoiseEffectModel.fromLayer(l),
             isPerspective = l.isPerspective,
             perspectivePoints = l.perspectivePoints,
             isWarp = l.isWarp,
@@ -800,23 +768,7 @@ object StyleManager {
         m.speedLineColor?.let { l.speedLineColor = it }
         m.speedLineAngle?.let { l.speedLineAngle = it }
 
-        m.noiseType?.let { l.noiseType = it }
-        m.noiseSeed?.let { l.noiseSeed = it }
-        m.noiseFrequency?.let { l.noiseFrequency = it }
-        m.noiseColor?.let { l.noiseColor = it }
-        m.noiseOpacity?.let { l.noiseOpacity = it }
-        m.noiseThreshold?.let { l.noiseThreshold = it }
-        m.noiseFractalType?.let { l.noiseFractalType = it }
-        m.noiseFractalOctaves?.let { l.noiseFractalOctaves = it }
-        m.noiseFractalLacunarity?.let { l.noiseFractalLacunarity = it }
-        m.noiseFractalGain?.let { l.noiseFractalGain = it }
-        m.noiseFractalWeightedStrength?.let { l.noiseFractalWeightedStrength = it }
-        m.noiseFractalPingPongStrength?.let { l.noiseFractalPingPongStrength = it }
-        m.noiseCellularDistanceFunction?.let { l.noiseCellularDistanceFunction = it }
-        m.noiseCellularReturnType?.let { l.noiseCellularReturnType = it }
-        m.noiseCellularJitter?.let { l.noiseCellularJitter = it }
-        m.noiseDomainWarpType?.let { l.noiseDomainWarpType = it }
-        m.noiseDomainWarpAmp?.let { l.noiseDomainWarpAmp = it }
+        m.noiseEffect?.applyTo(l)
 
         l.isPerspective = m.isPerspective
         l.perspectivePoints = m.perspectivePoints

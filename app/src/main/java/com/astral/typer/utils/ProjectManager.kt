@@ -269,25 +269,6 @@ object ProjectManager {
         val speedLineColor: Int? = null,
         val speedLineAngle: Float? = null,
 
-        // Noise
-        val noiseType: Int? = null,
-        val noiseSeed: Int? = null,
-        val noiseFrequency: Float? = null,
-        val noiseColor: Int? = null,
-        val noiseOpacity: Float? = null,
-        val noiseThreshold: Float? = null,
-        val noiseFractalType: Int? = null,
-        val noiseFractalOctaves: Int? = null,
-        val noiseFractalLacunarity: Float? = null,
-        val noiseFractalGain: Float? = null,
-        val noiseFractalWeightedStrength: Float? = null,
-        val noiseFractalPingPongStrength: Float? = null,
-        val noiseCellularDistanceFunction: Int? = null,
-        val noiseCellularReturnType: Int? = null,
-        val noiseCellularJitter: Float? = null,
-        val noiseDomainWarpType: Int? = null,
-        val noiseDomainWarpAmp: Float? = null,
-
         // Text Tail
         val tailLength: Float? = null,
         val tailWavyIntensity: Float? = null,
@@ -322,7 +303,10 @@ object ProjectManager {
         val transformAngleMultiplier: Float? = null,
         val transformDotsMultiplier: Float? = null,
         val flagIntensity: Float? = null
-    )
+    ) {
+        // Declared in class body to keep LayerModel's synthetic default constructor within the 255-register DEX limit
+        var noiseEffect: NoiseEffectModel? = null
+    }
 
     data class SessionInfo(
         val projectName: String?,
@@ -690,24 +674,6 @@ object ProjectManager {
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
 
-                        noiseType = layer.noiseType,
-                        noiseSeed = layer.noiseSeed,
-                        noiseFrequency = layer.noiseFrequency,
-                        noiseColor = layer.noiseColor,
-                        noiseOpacity = layer.noiseOpacity,
-                        noiseThreshold = layer.noiseThreshold,
-                        noiseFractalType = layer.noiseFractalType,
-                        noiseFractalOctaves = layer.noiseFractalOctaves,
-                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
-                        noiseFractalGain = layer.noiseFractalGain,
-                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
-                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
-                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
-                        noiseCellularReturnType = layer.noiseCellularReturnType,
-                        noiseCellularJitter = layer.noiseCellularJitter,
-                        noiseDomainWarpType = layer.noiseDomainWarpType,
-                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
-
                         // Text Tail
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,
@@ -742,7 +708,7 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -874,24 +840,6 @@ object ProjectManager {
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
 
-                        noiseType = layer.noiseType,
-                        noiseSeed = layer.noiseSeed,
-                        noiseFrequency = layer.noiseFrequency,
-                        noiseColor = layer.noiseColor,
-                        noiseOpacity = layer.noiseOpacity,
-                        noiseThreshold = layer.noiseThreshold,
-                        noiseFractalType = layer.noiseFractalType,
-                        noiseFractalOctaves = layer.noiseFractalOctaves,
-                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
-                        noiseFractalGain = layer.noiseFractalGain,
-                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
-                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
-                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
-                        noiseCellularReturnType = layer.noiseCellularReturnType,
-                        noiseCellularJitter = layer.noiseCellularJitter,
-                        noiseDomainWarpType = layer.noiseDomainWarpType,
-                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
-
                         // Text Tail
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,
@@ -922,7 +870,7 @@ object ProjectManager {
                         motionBlurWeightMode = layer.motionBlurWeightMode,
                         motionBlurShaderVersion = layer.motionBlurShaderVersion,
                         isGlobalGradient = layer.isGlobalGradient, globalP1X = layer.globalP1.x, globalP1Y = layer.globalP1.y, globalP2X = layer.globalP2.x, globalP2Y = layer.globalP2.y
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
                     saveBitmap(layer.bitmap, File(imagesDir, imgName))
@@ -1833,23 +1781,7 @@ object ProjectManager {
             model.speedLineColor?.let { layer.speedLineColor = it }
             model.speedLineAngle?.let { layer.speedLineAngle = it }
 
-            model.noiseType?.let { layer.noiseType = it }
-            model.noiseSeed?.let { layer.noiseSeed = it }
-            model.noiseFrequency?.let { layer.noiseFrequency = it }
-            model.noiseColor?.let { layer.noiseColor = it }
-            model.noiseOpacity?.let { layer.noiseOpacity = it }
-            model.noiseThreshold?.let { layer.noiseThreshold = it }
-            model.noiseFractalType?.let { layer.noiseFractalType = it }
-            model.noiseFractalOctaves?.let { layer.noiseFractalOctaves = it }
-            model.noiseFractalLacunarity?.let { layer.noiseFractalLacunarity = it }
-            model.noiseFractalGain?.let { layer.noiseFractalGain = it }
-            model.noiseFractalWeightedStrength?.let { layer.noiseFractalWeightedStrength = it }
-            model.noiseFractalPingPongStrength?.let { layer.noiseFractalPingPongStrength = it }
-            model.noiseCellularDistanceFunction?.let { layer.noiseCellularDistanceFunction = it }
-            model.noiseCellularReturnType?.let { layer.noiseCellularReturnType = it }
-            model.noiseCellularJitter?.let { layer.noiseCellularJitter = it }
-            model.noiseDomainWarpType?.let { layer.noiseDomainWarpType = it }
-            model.noiseDomainWarpAmp?.let { layer.noiseDomainWarpAmp = it }
+            model.noiseEffect?.applyTo(layer)
 
             // Text Tail
             model.tailLength?.let { layer.tailLength = it }
@@ -2070,23 +2002,7 @@ object ProjectManager {
             model.speedLineColor?.let { layer.speedLineColor = it }
             model.speedLineAngle?.let { layer.speedLineAngle = it }
 
-            model.noiseType?.let { layer.noiseType = it }
-            model.noiseSeed?.let { layer.noiseSeed = it }
-            model.noiseFrequency?.let { layer.noiseFrequency = it }
-            model.noiseColor?.let { layer.noiseColor = it }
-            model.noiseOpacity?.let { layer.noiseOpacity = it }
-            model.noiseThreshold?.let { layer.noiseThreshold = it }
-            model.noiseFractalType?.let { layer.noiseFractalType = it }
-            model.noiseFractalOctaves?.let { layer.noiseFractalOctaves = it }
-            model.noiseFractalLacunarity?.let { layer.noiseFractalLacunarity = it }
-            model.noiseFractalGain?.let { layer.noiseFractalGain = it }
-            model.noiseFractalWeightedStrength?.let { layer.noiseFractalWeightedStrength = it }
-            model.noiseFractalPingPongStrength?.let { layer.noiseFractalPingPongStrength = it }
-            model.noiseCellularDistanceFunction?.let { layer.noiseCellularDistanceFunction = it }
-            model.noiseCellularReturnType?.let { layer.noiseCellularReturnType = it }
-            model.noiseCellularJitter?.let { layer.noiseCellularJitter = it }
-            model.noiseDomainWarpType?.let { layer.noiseDomainWarpType = it }
-            model.noiseDomainWarpAmp?.let { layer.noiseDomainWarpAmp = it }
+            model.noiseEffect?.applyTo(layer)
 
             // Text Tail
             model.tailLength?.let { layer.tailLength = it }
@@ -3678,24 +3594,6 @@ object ProjectManager {
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
 
-                        noiseType = layer.noiseType,
-                        noiseSeed = layer.noiseSeed,
-                        noiseFrequency = layer.noiseFrequency,
-                        noiseColor = layer.noiseColor,
-                        noiseOpacity = layer.noiseOpacity,
-                        noiseThreshold = layer.noiseThreshold,
-                        noiseFractalType = layer.noiseFractalType,
-                        noiseFractalOctaves = layer.noiseFractalOctaves,
-                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
-                        noiseFractalGain = layer.noiseFractalGain,
-                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
-                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
-                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
-                        noiseCellularReturnType = layer.noiseCellularReturnType,
-                        noiseCellularJitter = layer.noiseCellularJitter,
-                        noiseDomainWarpType = layer.noiseDomainWarpType,
-                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
-
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,
                         tailAngle = layer.tailAngle,
@@ -3729,7 +3627,7 @@ object ProjectManager {
                         transformAngleMultiplier = layer.transformAngleMultiplier,
                         transformDotsMultiplier = layer.transformDotsMultiplier,
                         flagIntensity = layer.flagIntensity
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
                     if (layer.textureBitmap != null) {
@@ -3854,24 +3752,6 @@ object ProjectManager {
                         speedLineColor = layer.speedLineColor,
                         speedLineAngle = layer.speedLineAngle,
 
-                        noiseType = layer.noiseType,
-                        noiseSeed = layer.noiseSeed,
-                        noiseFrequency = layer.noiseFrequency,
-                        noiseColor = layer.noiseColor,
-                        noiseOpacity = layer.noiseOpacity,
-                        noiseThreshold = layer.noiseThreshold,
-                        noiseFractalType = layer.noiseFractalType,
-                        noiseFractalOctaves = layer.noiseFractalOctaves,
-                        noiseFractalLacunarity = layer.noiseFractalLacunarity,
-                        noiseFractalGain = layer.noiseFractalGain,
-                        noiseFractalWeightedStrength = layer.noiseFractalWeightedStrength,
-                        noiseFractalPingPongStrength = layer.noiseFractalPingPongStrength,
-                        noiseCellularDistanceFunction = layer.noiseCellularDistanceFunction,
-                        noiseCellularReturnType = layer.noiseCellularReturnType,
-                        noiseCellularJitter = layer.noiseCellularJitter,
-                        noiseDomainWarpType = layer.noiseDomainWarpType,
-                        noiseDomainWarpAmp = layer.noiseDomainWarpAmp,
-
                         tailLength = layer.tailLength,
                         tailWavyIntensity = layer.tailWavyIntensity,
                         tailAngle = layer.tailAngle,
@@ -3901,7 +3781,7 @@ object ProjectManager {
                         motionBlurWeightMode = layer.motionBlurWeightMode,
                         motionBlurShaderVersion = layer.motionBlurShaderVersion,
                         isGlobalGradient = layer.isGlobalGradient, globalP1X = layer.globalP1.x, globalP1Y = layer.globalP1.y, globalP2X = layer.globalP2.x, globalP2Y = layer.globalP2.y
-                    ))
+                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
                     saveBitmap(layer.bitmap, File(imagesDir, imgName))
