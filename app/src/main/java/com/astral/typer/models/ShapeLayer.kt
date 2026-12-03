@@ -3283,16 +3283,55 @@ class ShapeLayer(
         return shader
     }
 
-    override fun evaluateBezierSurface(u: Float, v: Float, outPoint: FloatArray) {
-        val mesh = warpMesh ?: return; val rows = warpRows; val cols = warpCols; var x = 0f; var y = 0f
+    private fun evaluateBezierRaw(mesh: FloatArray, rows: Int, cols: Int, u: Float, v: Float, outPoint: FloatArray) {
+        var x = 0f
+        var y = 0f
         for (i in 0..rows) {
+            val b_i = bernstein(rows, i, v)
             for (j in 0..cols) {
-                val basis = bernstein(rows, i, v) * bernstein(cols, j, u)
+                val basis = b_i * bernstein(cols, j, u)
                 val idx = (i * (cols + 1) + j) * 2
-                x += mesh[idx] * basis; y += mesh[idx + 1] * basis
+                x += mesh[idx] * basis
+                y += mesh[idx + 1] * basis
             }
         }
-        outPoint[0] = x; outPoint[1] = y
+        outPoint[0] = x
+        outPoint[1] = y
+    }
+
+    override fun evaluateBezierSurface(u: Float, v: Float, outPoint: FloatArray) {
+        val mesh = warpMesh ?: return
+        val rows = warpRows
+        val cols = warpCols
+        if (u in 0f..1f && v in 0f..1f) {
+            evaluateBezierRaw(mesh, rows, cols, u, v, outPoint)
+            return
+        }
+        val uc = u.coerceIn(0f, 1f)
+        val vc = v.coerceIn(0f, 1f)
+        evaluateBezierRaw(mesh, rows, cols, uc, vc, outPoint)
+        val baseX = outPoint[0]
+        val baseY = outPoint[1]
+        var rx = baseX
+        var ry = baseY
+        val eps = 0.01f
+        val tmp = FloatArray(2)
+        if (u != uc) {
+            val u2 = if (uc < 0.5f) uc + eps else uc - eps
+            evaluateBezierRaw(mesh, rows, cols, u2, vc, tmp)
+            val du = (u - uc) / (u2 - uc)
+            rx += (tmp[0] - baseX) * du
+            ry += (tmp[1] - baseY) * du
+        }
+        if (v != vc) {
+            val v2 = if (vc < 0.5f) vc + eps else vc - eps
+            evaluateBezierRaw(mesh, rows, cols, uc, v2, tmp)
+            val dv = (v - vc) / (v2 - vc)
+            rx += (tmp[0] - baseX) * dv
+            ry += (tmp[1] - baseY) * dv
+        }
+        outPoint[0] = rx
+        outPoint[1] = ry
     }
 
     private fun bernstein(n: Int, i: Int, t: Float): Float {
