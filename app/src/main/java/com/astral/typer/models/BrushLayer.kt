@@ -622,6 +622,7 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
     override var noiseColor: Int = android.graphics.Color.BLACK
     override var noiseOpacity: Float = 1.0f
     override var noiseThreshold: Float = 0.35f
+    override var noiseDensity: Float = 0.6f
     override var noiseFractalType: Int = 0
     override var noiseFractalOctaves: Int = 3
     override var noiseFractalLacunarity: Float = 2.0f
@@ -849,6 +850,7 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
             noiseColor = this@BrushLayer.noiseColor
             noiseOpacity = this@BrushLayer.noiseOpacity
             noiseThreshold = this@BrushLayer.noiseThreshold
+            noiseDensity = this@BrushLayer.noiseDensity
             noiseFractalType = this@BrushLayer.noiseFractalType
             noiseFractalOctaves = this@BrushLayer.noiseFractalOctaves
             noiseFractalLacunarity = this@BrushLayer.noiseFractalLacunarity

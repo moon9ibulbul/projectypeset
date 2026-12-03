@@ -473,6 +473,7 @@ class TextLayer(
     override var noiseColor: Int = android.graphics.Color.BLACK
     override var noiseOpacity: Float = 1.0f
     override var noiseThreshold: Float = 0.35f
+    override var noiseDensity: Float = 0.6f
     override var noiseFractalType: Int = 0
     override var noiseFractalOctaves: Int = 3
     override var noiseFractalLacunarity: Float = 2.0f
@@ -900,6 +901,7 @@ class TextLayer(
         result = 31 * result + noiseColor
         result = 31 * result + noiseOpacity.hashCode()
         result = 31 * result + noiseThreshold.hashCode()
+        result = 31 * result + noiseDensity.hashCode()
         result = 31 * result + noiseFractalType
         result = 31 * result + noiseFractalOctaves
         result = 31 * result + noiseFractalLacunarity.hashCode()
@@ -1612,6 +1614,7 @@ class TextLayer(
         newLayer.noiseColor = this.noiseColor
         newLayer.noiseOpacity = this.noiseOpacity
         newLayer.noiseThreshold = this.noiseThreshold
+        newLayer.noiseDensity = this.noiseDensity
         newLayer.noiseFractalType = this.noiseFractalType
         newLayer.noiseFractalOctaves = this.noiseFractalOctaves
         newLayer.noiseFractalLacunarity = this.noiseFractalLacunarity
@@ -4241,7 +4244,7 @@ class TextLayer(
                                 noiseFractalGain, noiseFractalWeightedStrength, noiseFractalPingPongStrength,
                                 noiseCellularDistanceFunction, noiseCellularReturnType, noiseCellularJitter,
                                 noiseDomainWarpType, noiseDomainWarpAmp, noiseColor, noiseOpacity,
-                                noiseThreshold, nOffX, nOffY
+                                noiseThreshold, noiseDensity, nOffX, nOffY
                             )
                             if (cachedNoiseBitmap == null || cachedNoiseHash != noiseHash) {
                                 cachedNoiseBitmap = com.astral.typer.utils.NoiseHelper.generateNoiseBitmap(
@@ -4250,7 +4253,7 @@ class TextLayer(
                                     noiseFractalGain, noiseFractalWeightedStrength, noiseFractalPingPongStrength,
                                     noiseCellularDistanceFunction, noiseCellularReturnType, noiseCellularJitter,
                                     noiseDomainWarpType, noiseDomainWarpAmp, noiseColor, noiseOpacity,
-                                    noiseThreshold, nOffX, nOffY
+                                    noiseThreshold, noiseDensity, nOffX, nOffY
                                 )
                                 cachedNoiseHash = noiseHash
                             }

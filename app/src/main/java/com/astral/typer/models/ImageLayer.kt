@@ -272,6 +272,7 @@ class ImageLayer(
     override var noiseColor: Int = android.graphics.Color.BLACK
     override var noiseOpacity: Float = 1.0f
     override var noiseThreshold: Float = 0.35f
+    override var noiseDensity: Float = 0.6f
     override var noiseFractalType: Int = 0
     override var noiseFractalOctaves: Int = 3
     override var noiseFractalLacunarity: Float = 2.0f
@@ -798,6 +799,7 @@ class ImageLayer(
         newLayer.noiseColor = this.noiseColor
         newLayer.noiseOpacity = this.noiseOpacity
         newLayer.noiseThreshold = this.noiseThreshold
+        newLayer.noiseDensity = this.noiseDensity
         newLayer.noiseFractalType = this.noiseFractalType
         newLayer.noiseFractalOctaves = this.noiseFractalOctaves
         newLayer.noiseFractalLacunarity = this.noiseFractalLacunarity

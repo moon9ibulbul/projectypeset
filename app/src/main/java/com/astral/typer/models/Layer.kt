@@ -221,6 +221,7 @@ interface StylableLayer {
     var noiseColor: Int
     var noiseOpacity: Float
     var noiseThreshold: Float
+    var noiseDensity: Float
     var noiseFractalType: Int
     var noiseFractalOctaves: Int
     var noiseFractalLacunarity: Float

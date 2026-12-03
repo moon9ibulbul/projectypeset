@@ -340,6 +340,7 @@ class ShapeLayer(
     override var noiseColor: Int = android.graphics.Color.BLACK
     override var noiseOpacity: Float = 1.0f
     override var noiseThreshold: Float = 0.35f
+    override var noiseDensity: Float = 0.6f
     override var noiseFractalType: Int = 0
     override var noiseFractalOctaves: Int = 3
     override var noiseFractalLacunarity: Float = 2.0f
@@ -1394,7 +1395,7 @@ class ShapeLayer(
                                 noiseFractalGain, noiseFractalWeightedStrength, noiseFractalPingPongStrength,
                                 noiseCellularDistanceFunction, noiseCellularReturnType, noiseCellularJitter,
                                 noiseDomainWarpType, noiseDomainWarpAmp, noiseColor, noiseOpacity,
-                                noiseThreshold
+                                noiseThreshold, noiseDensity
                             )
                             if (cachedNoiseBitmap == null || cachedNoiseHash != noiseHash) {
                                 cachedNoiseBitmap = com.astral.typer.utils.NoiseHelper.generateNoiseBitmap(
@@ -1403,7 +1404,7 @@ class ShapeLayer(
                                     noiseFractalGain, noiseFractalWeightedStrength, noiseFractalPingPongStrength,
                                     noiseCellularDistanceFunction, noiseCellularReturnType, noiseCellularJitter,
                                     noiseDomainWarpType, noiseDomainWarpAmp, noiseColor, noiseOpacity,
-                                    noiseThreshold
+                                    noiseThreshold, noiseDensity
                                 )
                                 cachedNoiseHash = noiseHash
                             }
@@ -3537,6 +3538,7 @@ class ShapeLayer(
         newLayer.noiseColor = noiseColor
         newLayer.noiseOpacity = noiseOpacity
         newLayer.noiseThreshold = noiseThreshold
+        newLayer.noiseDensity = noiseDensity
         newLayer.noiseFractalType = noiseFractalType
         newLayer.noiseFractalOctaves = noiseFractalOctaves
         newLayer.noiseFractalLacunarity = noiseFractalLacunarity

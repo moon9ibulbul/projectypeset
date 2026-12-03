@@ -4182,6 +4182,21 @@ class EditorActivity : AppCompatActivity() {
                 })
                 settingsLayout.addView(sThresh)
 
+                // Density (0 to 100%) - controls spatial patch density variation
+                val densProgress = (stylableLayer.noiseDensity * 100f).toInt().coerceIn(0, 100)
+                val sDensity = createSlider("Density: $densProgress%", densProgress, 100) { }
+                val tvDensity = sDensity.findViewWithTag<TextView>("SLIDER_LABEL")
+                sDensity.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.noiseDensity = p / 100f
+                        tvDensity?.text = "Density: $p%"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                settingsLayout.addView(sDensity)
+
                 // Fractal Type Spinner
                 val tvFractalType = TextView(this).apply { text = "Fractal Type"; setTextColor(primaryTextColor); setPadding(0, 16, 0, 8) }
                 settingsLayout.addView(tvFractalType)

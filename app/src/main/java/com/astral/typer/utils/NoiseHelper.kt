@@ -13,6 +13,7 @@ data class NoiseEffectModel(
     val noiseColor: Int? = Color.BLACK,
     val noiseOpacity: Float? = 1.0f,
     val noiseThreshold: Float? = 0.35f,
+    val noiseDensity: Float? = 0.6f,
     val noiseFractalType: Int? = 0,
     val noiseFractalOctaves: Int? = 3,
     val noiseFractalLacunarity: Float? = 2.0f,
@@ -32,6 +33,7 @@ data class NoiseEffectModel(
         noiseColor?.let { layer.noiseColor = it }
         noiseOpacity?.let { layer.noiseOpacity = it }
         noiseThreshold?.let { layer.noiseThreshold = it }
+        noiseDensity?.let { layer.noiseDensity = it }
         noiseFractalType?.let { layer.noiseFractalType = it }
         noiseFractalOctaves?.let { layer.noiseFractalOctaves = it }
         noiseFractalLacunarity?.let { layer.noiseFractalLacunarity = it }
@@ -53,6 +55,7 @@ data class NoiseEffectModel(
             noiseColor = layer.noiseColor,
             noiseOpacity = layer.noiseOpacity,
             noiseThreshold = layer.noiseThreshold,
+            noiseDensity = layer.noiseDensity,
             noiseFractalType = layer.noiseFractalType,
             noiseFractalOctaves = layer.noiseFractalOctaves,
             noiseFractalLacunarity = layer.noiseFractalLacunarity,
@@ -133,6 +136,7 @@ object NoiseHelper {
         noiseColor: Int,
         noiseOpacity: Float,
         noiseThreshold: Float,
+        noiseDensity: Float = 0.6f,
         offsetX: Float = 0f,
         offsetY: Float = 0f
     ): Int {
@@ -155,6 +159,7 @@ object NoiseHelper {
         result = 31 * result + noiseColor
         result = 31 * result + noiseOpacity.toBits()
         result = 31 * result + noiseThreshold.toBits()
+        result = 31 * result + noiseDensity.toBits()
         result = 31 * result + offsetX.toInt()
         result = 31 * result + offsetY.toInt()
         return result
@@ -180,6 +185,7 @@ object NoiseHelper {
         noiseColor: Int,
         noiseOpacity: Float,
         noiseThreshold: Float,
+        noiseDensity: Float = 0.6f,
         offsetX: Float = 0f,
         offsetY: Float = 0f
     ): Bitmap? {
@@ -191,6 +197,11 @@ object NoiseHelper {
         val bmpW = (rawW * scale).toInt().coerceAtLeast(1)
         val bmpH = (rawH * scale).toInt().coerceAtLeast(1)
         val invScale = 1f / scale
+
+        val density = noiseDensity.coerceIn(0f, 1f)
+        if (density <= 0.001f) {
+            return Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        }
 
         val generator = FastNoiseLite(seed)
         generator.SetFrequency(frequency)
@@ -221,6 +232,15 @@ object NoiseHelper {
         generator.SetDomainWarpType(warpTypes[domainWarpType.coerceIn(0, warpTypes.lastIndex)])
         generator.SetDomainWarpAmp(domainWarpAmp)
 
+        // Secondary low-frequency mask creates organic sparse and dense patches driven by the seed
+        val densityMaskGen = FastNoiseLite(seed xor 0x5A3C9E17)
+        densityMaskGen.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2)
+        densityMaskGen.SetFractalType(FastNoiseLite.FractalType.FBm)
+        densityMaskGen.SetFractalOctaves(2)
+        val maskFreq = (2.4f / maxDim.coerceAtLeast(1).toFloat()).coerceIn(0.0015f, 0.025f)
+        densityMaskGen.SetFrequency(maskFreq)
+        val patchSpread = 1.15f * (1f - density * 0.6f)
+
         val applyWarp = domainWarpAmp != 0f
         val coord = FastNoiseLite.Vector2(0f, 0f)
 
@@ -245,12 +265,16 @@ object NoiseHelper {
                     generator.GetNoise(sampleX, sampleY)
                 }
 
-                // Map [-1, 1] -> [0, 1]
+                // Map [-1, 1] -> [0, 1] and modulate by spatial density envelope
                 val fraction = ((rawNoise + 1f) * 0.5f).coerceIn(0f, 1f)
-                if (fraction <= threshold) {
+                val maskVal = ((densityMaskGen.GetNoise(sampleX, sampleY) + 1f) * 0.5f).coerceIn(0f, 1f)
+                val spatialFactor = (density + (maskVal - 0.5f) * patchSpread).coerceIn(0f, 1.35f)
+                val effectiveVal = (fraction * spatialFactor).coerceIn(0f, 1f)
+
+                if (effectiveVal <= threshold) {
                     pixels[idx++] = 0
                 } else {
-                    val norm = ((fraction - threshold) * invRange).coerceIn(0f, 1f)
+                    val norm = ((effectiveVal - threshold) * invRange).coerceIn(0f, 1f)
                     val a = (norm * effectiveOpacity * 255f + 0.5f).toInt().coerceIn(0, 255)
                     pixels[idx++] = (a shl 24) or rgb
                 }

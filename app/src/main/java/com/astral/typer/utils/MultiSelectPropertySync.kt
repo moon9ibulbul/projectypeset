@@ -227,6 +227,7 @@ object MultiSelectPropertySync {
             m["noiseColor"] = layer.noiseColor
             m["noiseOpacity"] = layer.noiseOpacity
             m["noiseThreshold"] = layer.noiseThreshold
+            m["noiseDensity"] = layer.noiseDensity
             m["noiseFractalType"] = layer.noiseFractalType
             m["noiseFractalOctaves"] = layer.noiseFractalOctaves
             m["noiseFractalLacunarity"] = layer.noiseFractalLacunarity
@@ -465,6 +466,7 @@ object MultiSelectPropertySync {
                     "noiseColor" -> target.noiseColor = v as Int
                     "noiseOpacity" -> target.noiseOpacity = v as Float
                     "noiseThreshold" -> target.noiseThreshold = v as Float
+                    "noiseDensity" -> target.noiseDensity = v as Float
                     "noiseFractalType" -> target.noiseFractalType = v as Int
                     "noiseFractalOctaves" -> target.noiseFractalOctaves = v as Int
                     "noiseFractalLacunarity" -> target.noiseFractalLacunarity = v as Float
