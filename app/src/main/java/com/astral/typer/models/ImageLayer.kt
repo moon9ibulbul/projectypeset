@@ -153,6 +153,7 @@ class ImageLayer(
     override var patternAlpha: Int = 255
     override var patternScale: Float = 1.0f
     override var patternRotation: Float = 0f
+    override var patternParams: String? = null
 
     // Effects
     override var currentEffect: TextEffectType = TextEffectType.NONE

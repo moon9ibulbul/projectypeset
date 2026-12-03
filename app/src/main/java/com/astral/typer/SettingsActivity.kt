@@ -138,9 +138,13 @@ class SettingsActivity : AppCompatActivity() {
         val intervalValues = intArrayOf(0, 15, 30, 60, 120, 180, 300, 600)
         val intervalLabels = arrayOf("Nonaktif", "15 Detik", "30 Detik", "1 Menit", "2 Menit", "3 Menit", "5 Menit", "10 Menit")
 
-        val autosaveAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, intervalLabels)
-        autosaveAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val spinnerIconTint = android.content.res.ColorStateList.valueOf(
+            com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        )
+        val autosaveAdapter = ArrayAdapter(this, R.layout.item_spinner, intervalLabels)
+        autosaveAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
         spinnerAutosaveInterval.adapter = autosaveAdapter
+        spinnerAutosaveInterval.backgroundTintList = spinnerIconTint
 
         val currentIntervalSeconds = if (settingsPrefs.contains("autosave_interval_seconds")) {
             settingsPrefs.getInt("autosave_interval_seconds", 0)
@@ -173,9 +177,10 @@ class SettingsActivity : AppCompatActivity() {
 
         val spinnerStyleGridColumns = findViewById<Spinner>(R.id.spinnerStyleGridColumns)
         val styleGridValues = intArrayOf(3, 4, 5)
-        val styleGridAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, styleGridValues.map { "$it Columns" })
-        styleGridAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val styleGridAdapter = ArrayAdapter(this, R.layout.item_spinner, styleGridValues.map { "$it Columns" })
+        styleGridAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
         spinnerStyleGridColumns.adapter = styleGridAdapter
+        spinnerStyleGridColumns.backgroundTintList = spinnerIconTint
         val savedStyleGrid = settingsPrefs.getInt("style_grid_columns", 3)
         spinnerStyleGridColumns.setSelection(styleGridValues.indexOf(savedStyleGrid).let { if (it >= 0) it else 0 })
         spinnerStyleGridColumns.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -708,7 +713,6 @@ class SettingsActivity : AppCompatActivity() {
                 "Cream" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeCream).isChecked = true
                 "Sunset" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeSunset).isChecked = true
                 "Pink" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemePink).isChecked = true
-                "Liquid Glass" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeLiquidGlass).isChecked = true
                 else -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeLightGrey).isChecked = true
             }
 
@@ -726,7 +730,6 @@ class SettingsActivity : AppCompatActivity() {
                     R.id.rbThemeCream -> "Cream"
                     R.id.rbThemeSunset -> "Sunset"
                     R.id.rbThemePink -> "Pink"
-                    R.id.rbThemeLiquidGlass -> "Liquid Glass"
                     else -> "Light Grey"
                 }
 
@@ -737,7 +740,6 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            com.astral.typer.utils.LiquidGlassEffect.applyToDialog(this, dialog, dialogView)
             dialog.show()
         }
 

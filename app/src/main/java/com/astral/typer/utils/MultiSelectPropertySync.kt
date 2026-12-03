@@ -124,6 +124,7 @@ object MultiSelectPropertySync {
             m["patternAlpha"] = layer.patternAlpha
             m["patternScale"] = layer.patternScale
             m["patternRotation"] = layer.patternRotation
+            m["patternParams"] = layer.patternParams
 
             m["currentEffect"] = layer.currentEffect
             m["secondaryEffect"] = layer.secondaryEffect
@@ -344,6 +345,7 @@ object MultiSelectPropertySync {
                     "patternAlpha" -> target.patternAlpha = v as Int
                     "patternScale" -> target.patternScale = v as Float
                     "patternRotation" -> target.patternRotation = v as Float
+                    "patternParams" -> target.patternParams = v as String?
 
                     "currentEffect" -> target.currentEffect = v as TextEffectType
                     "secondaryEffect" -> target.secondaryEffect = v as TextEffectType

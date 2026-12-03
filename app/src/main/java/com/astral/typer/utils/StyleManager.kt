@@ -388,6 +388,7 @@ object StyleManager {
         val patternAlpha: Int? = 255,
         val patternScale: Float? = 1.0f,
         val patternRotation: Float? = 0f,
+        val patternParams: String? = null,
         val caseType: String? = "NORMAL",
         val transformTypes: Set<String>? = null,
         val transformSizeMultiplier: Float? = null,
@@ -585,6 +586,7 @@ object StyleManager {
             patternAlpha = l.patternAlpha,
             patternScale = l.patternScale,
             patternRotation = l.patternRotation,
+            patternParams = l.patternParams,
             caseType = l.caseType,
             transformTypes = l.transformTypes,
             transformSizeMultiplier = l.transformSizeMultiplier,
@@ -804,6 +806,7 @@ object StyleManager {
         m.patternAlpha?.let { l.patternAlpha = it }
         m.patternScale?.let { l.patternScale = it }
         m.patternRotation?.let { l.patternRotation = it }
+        l.patternParams = m.patternParams
 
         // Text Tail Restore
         m.tailLength?.let { l.tailLength = it }

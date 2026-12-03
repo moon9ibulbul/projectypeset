@@ -313,6 +313,7 @@ class TextLayer(
     override var patternAlpha: Int = 255
     override var patternScale: Float = 1.0f
     override var patternRotation: Float = 0f
+    override var patternParams: String? = null
 
     // Erase
     override var eraseMask: Bitmap? = null
@@ -748,6 +749,7 @@ class TextLayer(
         result = 31 * result + patternAlpha
         result = 31 * result + patternScale.hashCode()
         result = 31 * result + patternRotation.hashCode()
+        result = 31 * result + (patternParams?.hashCode() ?: 0)
         result = 31 * result + currentEffect.hashCode()
         result = 31 * result + secondaryEffect.hashCode()
         result = 31 * result + tertiaryEffect.hashCode()
@@ -1413,6 +1415,7 @@ class TextLayer(
         newLayer.patternAlpha = this.patternAlpha
         newLayer.patternScale = this.patternScale
         newLayer.patternRotation = this.patternRotation
+        newLayer.patternParams = this.patternParams
 
         if (this.eraseMask != null) {
             newLayer.eraseMask = this.eraseMask!!.copy(this.eraseMask!!.config, true)
@@ -4137,10 +4140,10 @@ class TextLayer(
                     if (patternName != null) {
                         val context = com.astral.typer.TyperApplication.instance
                         if (context != null) {
-                            val currentPatternHash = listOf(patternName, patternColor, patternScale, patternRotation, patternAlpha, textureOffsetX, textureOffsetY).hashCode()
+                            val currentPatternHash = listOf(patternName, patternColor, patternScale, patternRotation, patternAlpha, textureOffsetX, textureOffsetY, patternParams).hashCode()
 
                             if (cachedPatternShader == null || cachedPatternHash != currentPatternHash) {
-                                val patternBmp = com.astral.typer.utils.PatternManager.getPatternBitmap(context, patternName!!, patternColor)
+                                val patternBmp = com.astral.typer.utils.PatternManager.getPatternBitmap(context, patternName!!, patternColor, patternParams)
                                 if (patternBmp != null) {
                                     val shader = android.graphics.BitmapShader(patternBmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
                                     val matrix = Matrix()
