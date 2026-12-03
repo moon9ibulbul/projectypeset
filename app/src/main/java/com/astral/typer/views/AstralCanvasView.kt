@@ -1996,20 +1996,133 @@ class AstralCanvasView @JvmOverloads constructor(
 
     var onColorPickedListener: ((Int) -> Unit)? = null
 
+    var isSliderInteracting: Boolean = false
+
+    private var eyedropperSnapshot: Bitmap? = null
+    private var eyedropperSnapshotScale: Float = 1f
+    private val eyedropperSnapshotPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val eyedropperMagPaint = Paint().apply { isFilterBitmap = false }
+    private val eyedropperMagSrcRect = android.graphics.Rect()
+    private val eyedropperMagDstRect = RectF()
+    private val eyedropperScreenDstRect = RectF()
+
+    private fun releaseEyedropperSnapshot() {
+        eyedropperSnapshot?.let {
+            if (!it.isRecycled) it.recycle()
+        }
+        eyedropperSnapshot = null
+        eyedropperSnapshotScale = 1f
+    }
+
+    private fun captureEyedropperSnapshot() {
+        releaseEyedropperSnapshot()
+        if (width <= 0 || height <= 0) return
+        try {
+            val maxDim = 1920f
+            val scale = Math.min(1f, Math.min(maxDim / width.toFloat(), maxDim / height.toFloat()))
+            val bmpW = (width * scale).toInt().coerceAtLeast(1)
+            val bmpH = (height * scale).toInt().coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val snapCanvas = Canvas(bmp)
+            snapCanvas.scale(scale, scale)
+
+            // Draw the static scene once into the snapshot (without selection/eyedropper overlays)
+            snapCanvas.save()
+            snapCanvas.concat(viewMatrix)
+
+            paint.color = canvasColor
+            paint.style = Paint.Style.FILL
+            snapCanvas.drawRect(backgroundRect, paint)
+
+            val visibleViewport = RectF(0f, 0f, width.toFloat(), height.toFloat())
+            val inverse = Matrix()
+            viewMatrix.invert(inverse)
+            inverse.mapRect(visibleViewport)
+
+            if (previewOriginalInpaint && preInpaintOriginalBitmap != null && !preInpaintOriginalBitmap!!.isRecycled) {
+                snapCanvas.drawBitmap(preInpaintOriginalBitmap!!, null, backgroundRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            } else if (backgroundTiles.isNotEmpty()) {
+                val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                for (tile in backgroundTiles) {
+                    if (RectF.intersects(tile.rect, visibleViewport)) {
+                        snapCanvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, tilePaint)
+                    }
+                }
+            }
+
+            paint.color = Color.LTGRAY
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            snapCanvas.drawRect(backgroundRect, paint)
+
+            val prefs = context.getSharedPreferences("settings_prefs", Context.MODE_PRIVATE)
+            val disableLOD = prefs.getBoolean("disable_lod_scaling", false)
+            val viewScale = if (disableLOD) 1.0f else getCurrentViewScale()
+            drawLayers(snapCanvas, layers, visibleViewport, skipEffects = false, viewScale = viewScale)
+
+            if (rawPanelTiles.isNotEmpty()) {
+                val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                rawPaint.alpha = rawPanelOpacity
+                val rawViewport = RectF(visibleViewport)
+                snapCanvas.save()
+                if (rawPanelMode == RawPanelMode.BESIDE) {
+                    snapCanvas.translate(canvasWidth.toFloat(), 0f)
+                    rawViewport.offset(-canvasWidth.toFloat(), 0f)
+                }
+                for (tile in rawPanelTiles) {
+                    if (RectF.intersects(tile.rect, rawViewport)) {
+                        snapCanvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPaint)
+                    }
+                }
+                snapCanvas.restore()
+            }
+
+            snapCanvas.restore()
+            eyedropperSnapshot = bmp
+            eyedropperSnapshotScale = scale
+        } catch (_: OutOfMemoryError) {
+            releaseEyedropperSnapshot()
+        } catch (_: Throwable) {
+            releaseEyedropperSnapshot()
+        }
+    }
+
     fun setEyedropperMode(enabled: Boolean) {
         if (enabled) {
             if (currentMode != Mode.EYEDROPPER) {
                 previousMode = currentMode
             }
             currentMode = Mode.EYEDROPPER
+            if (eyedropperScreenX == 0f && eyedropperScreenY == 0f && width > 0 && height > 0) {
+                eyedropperScreenX = width / 2f
+                eyedropperScreenY = height / 2f
+                val pts = floatArrayOf(eyedropperScreenX, eyedropperScreenY)
+                val inv = Matrix()
+                viewMatrix.invert(inv)
+                inv.mapPoints(pts)
+                eyedropperX = pts[0]
+                eyedropperY = pts[1]
+            }
+            captureEyedropperSnapshot()
         } else {
             currentMode = previousMode
             previousMode = Mode.NONE
+            releaseEyedropperSnapshot()
         }
         invalidate()
     }
 
     private fun getPixelColor(x: Float, y: Float): Int {
+        // Fast O(1) sampling from the captured screen snapshot when available
+        val snap = eyedropperSnapshot
+        if (snap != null && !snap.isRecycled) {
+            val sx = (eyedropperScreenX * eyedropperSnapshotScale).toInt()
+            val sy = (eyedropperScreenY * eyedropperSnapshotScale).toInt()
+            if (sx in 0 until snap.width && sy in 0 until snap.height) {
+                return snap.getPixel(sx, sy)
+            }
+        }
+
         if (rawPanelTiles.isNotEmpty()) {
             val rx = if (rawPanelMode == RawPanelMode.ON_TOP) x else x - canvasWidth
             val ry = y
@@ -3035,11 +3148,60 @@ class AstralCanvasView @JvmOverloads constructor(
         highlightMaskBitmap?.let { if (!it.isRecycled) it.recycle() }
         highlightMaskBitmap = null
         recycleExpandedMaskCache()
+        releaseEyedropperSnapshot()
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+
+        // Fast path for Eyedropper mode: blit pre-captured static screen snapshot
+        // instead of re-rendering tiles, layers, and heavy effects on every pointer move.
+        val eyeSnap = if (currentMode == Mode.EYEDROPPER) eyedropperSnapshot else null
+        if (eyeSnap != null && !eyeSnap.isRecycled) {
+            eyedropperScreenDstRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawBitmap(eyeSnap, null, eyedropperScreenDstRect, eyedropperSnapshotPaint)
+
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.BLACK
+            paint.strokeWidth = 2f
+            val size = 30f
+            canvas.drawLine(eyedropperScreenX - size, eyedropperScreenY, eyedropperScreenX + size, eyedropperScreenY, paint)
+            canvas.drawLine(eyedropperScreenX, eyedropperScreenY - size, eyedropperScreenX, eyedropperScreenY + size, paint)
+            paint.color = Color.WHITE
+            paint.strokeWidth = 1f
+            canvas.drawLine(eyedropperScreenX - size, eyedropperScreenY - 1f, eyedropperScreenX + size, eyedropperScreenY - 1f, paint)
+
+            val boxSize = 200f
+            val boxMargin = 30f
+            eyedropperMagDstRect.set(width - boxSize - boxMargin, boxMargin, width - boxMargin, boxMargin + boxSize)
+
+            paint.style = Paint.Style.FILL
+            paint.color = Color.BLACK
+            canvas.drawRect(eyedropperMagDstRect, paint)
+
+            canvas.save()
+            canvas.clipRect(eyedropperMagDstRect)
+            canvas.translate(eyedropperMagDstRect.centerX(), eyedropperMagDstRect.centerY())
+            val zoomLevel = 4f
+            val invSnapScale = if (eyedropperSnapshotScale > 0f) 1f / eyedropperSnapshotScale else 1f
+            canvas.scale(zoomLevel * invSnapScale, zoomLevel * invSnapScale)
+            canvas.translate(-eyedropperScreenX * eyedropperSnapshotScale, -eyedropperScreenY * eyedropperSnapshotScale)
+            canvas.drawBitmap(eyeSnap, 0f, 0f, eyedropperMagPaint)
+            canvas.restore()
+
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.WHITE
+            paint.strokeWidth = 4f
+            canvas.drawRect(eyedropperMagDstRect, paint)
+
+            paint.color = Color.RED
+            paint.strokeWidth = 2f
+            canvas.drawLine(eyedropperMagDstRect.centerX() - 10, eyedropperMagDstRect.centerY(), eyedropperMagDstRect.centerX() + 10, eyedropperMagDstRect.centerY(), paint)
+            canvas.drawLine(eyedropperMagDstRect.centerX(), eyedropperMagDstRect.centerY() - 10, eyedropperMagDstRect.centerX(), eyedropperMagDstRect.centerY() + 10, paint)
+
+            return
+        }
 
         canvas.save()
         canvas.concat(viewMatrix)
@@ -3493,7 +3655,8 @@ class AstralCanvasView @JvmOverloads constructor(
         // Moving a layer, and especially dragging a warp/perspective point, also re-renders every
         // frame, so the same effect skipping applies. Warped layers are the most expensive case.
         val isFastInteraction = !disableFastInteraction && (
-                currentMode == Mode.PAN_ZOOM ||
+                isSliderInteracting ||
+                        currentMode == Mode.PAN_ZOOM ||
                         currentMode == Mode.RESIZE_LAYER ||
                         currentMode == Mode.STRETCH_H ||
                         currentMode == Mode.STRETCH_V ||

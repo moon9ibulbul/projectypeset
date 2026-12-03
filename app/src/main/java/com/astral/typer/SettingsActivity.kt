@@ -708,6 +708,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Cream" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeCream).isChecked = true
                 "Sunset" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeSunset).isChecked = true
                 "Pink" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemePink).isChecked = true
+                "Liquid Glass" -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeLiquidGlass).isChecked = true
                 else -> dialogView.findViewById<android.widget.RadioButton>(R.id.rbThemeLightGrey).isChecked = true
             }
 
@@ -725,6 +726,7 @@ class SettingsActivity : AppCompatActivity() {
                     R.id.rbThemeCream -> "Cream"
                     R.id.rbThemeSunset -> "Sunset"
                     R.id.rbThemePink -> "Pink"
+                    R.id.rbThemeLiquidGlass -> "Liquid Glass"
                     else -> "Light Grey"
                 }
 
@@ -735,6 +737,7 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            com.astral.typer.utils.LiquidGlassEffect.applyToDialog(this, dialog, dialogView)
             dialog.show()
         }
 

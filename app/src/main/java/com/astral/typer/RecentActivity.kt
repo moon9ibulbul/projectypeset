@@ -27,9 +27,9 @@ class RecentActivity : AppCompatActivity() {
     private var actionMode: ActionMode? = null
     private var currentFolder: File? = null
 
-    private val importImageLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
-        uri?.let {
-            importImageToFolder(it)
+    private val importImageLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) {
+            importImagesToFolder(uris)
         }
     }
 
@@ -234,30 +234,121 @@ class RecentActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun importImageToFolder(uri: Uri) {
-        lifecycleScope.launch(Dispatchers.IO) {
+    private fun getFileNameWithoutExtension(uri: Uri): String {
+        var result: String? = null
+        if (uri.scheme == "content") {
+            val cursor = contentResolver.query(uri, null, null, null, null)
             try {
-                val inputStream = contentResolver.openInputStream(uri)
-                val bitmap = android.graphics.BitmapFactory.decodeStream(inputStream)
-                if (bitmap != null) {
-                    val name = "Image_${System.currentTimeMillis()}"
-                    ProjectManager.saveProject(
-                        this@RecentActivity,
-                        emptyList(),
-                        bitmap.width,
-                        bitmap.height,
-                        Color.TRANSPARENT,
-                        bitmap,
-                        name,
-                        bitmap,
-                        currentFolder?.name
-                    )
-                    withContext(Dispatchers.Main) {
-                        loadProjects()
+                if (cursor != null && cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) {
+                        result = cursor.getString(index)
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } finally {
+                cursor?.close()
+            }
+        }
+        if (result == null) {
+            val path = uri.path
+            if (path != null) {
+                val cut = path.lastIndexOf('/')
+                result = if (cut != -1) path.substring(cut + 1) else path
+            }
+        }
+        val rawName = result?.trim().orEmpty()
+        val dotIndex = rawName.lastIndexOf('.')
+        val baseName = if (dotIndex > 0) rawName.substring(0, dotIndex) else rawName
+        val sanitized = baseName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        return if (sanitized.isNotEmpty()) sanitized else "Image_${System.currentTimeMillis()}"
+    }
+
+    private fun resolveUniqueProjectName(baseName: String, folder: File?, usedNames: MutableSet<String>): String {
+        var candidate = baseName
+        var suffix = 1
+        while (true) {
+            val key = candidate.lowercase()
+            val existsOnDisk = folder != null && (
+                File(folder, candidate).exists() || File(folder, "$candidate.atd").exists()
+            )
+            if (!usedNames.contains(key) && !existsOnDisk) {
+                usedNames.add(key)
+                return candidate
+            }
+            candidate = "${baseName}_$suffix"
+            suffix++
+        }
+    }
+
+    private fun importImagesToFolder(uris: List<Uri>) {
+        val total = uris.size
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_import_loading, null)
+        val progressBar = dialogView.findViewById<android.widget.ProgressBar>(R.id.importProgressBar)
+        val tvStatus = dialogView.findViewById<TextView>(R.id.tvImportStatus)
+        progressBar.max = total
+        progressBar.progress = 0
+        tvStatus.text = if (total > 1) "Importing image 1/$total..." else "Importing image..."
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            var importedCount = 0
+            val usedNames = mutableSetOf<String>()
+            val folder = currentFolder
+
+            for ((index, uri) in uris.withIndex()) {
+                withContext(Dispatchers.Main) {
+                    progressBar.progress = index + 1
+                    tvStatus.text = if (total > 1) {
+                        "Importing image ${index + 1}/$total..."
+                    } else {
+                        "Importing image..."
+                    }
+                }
+                try {
+                    val bitmap = contentResolver.openInputStream(uri)?.use { inputStream ->
+                        android.graphics.BitmapFactory.decodeStream(inputStream)
+                    }
+                    if (bitmap != null) {
+                        try {
+                            val baseName = getFileNameWithoutExtension(uri)
+                            val uniqueName = resolveUniqueProjectName(baseName, folder, usedNames)
+                            ProjectManager.saveProject(
+                                this@RecentActivity,
+                                emptyList(),
+                                bitmap.width,
+                                bitmap.height,
+                                Color.TRANSPARENT,
+                                bitmap,
+                                uniqueName,
+                                bitmap,
+                                folder?.name
+                            )
+                            importedCount++
+                        } finally {
+                            if (!bitmap.isRecycled) {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                dialog.dismiss()
+                loadProjects()
+                val msg = if (importedCount == 1) {
+                    "Imported 1 image"
+                } else {
+                    "Imported $importedCount images"
+                }
+                android.widget.Toast.makeText(this@RecentActivity, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }

@@ -474,6 +474,8 @@ class TextLayer(
     override var tailOffsetY: Float = 0f
     override var tailSeed: Long = System.currentTimeMillis()
     override var tailThickness: Float = 10f
+    private var cachedTailPath: Path? = null
+    private var cachedTailPathHash: Int = 0
 
     // Bevel & Emboss
     override var bevelDepth: Float = 6f
@@ -1746,11 +1748,16 @@ class TextLayer(
                     // so they are strictly clipped within the text boundary and require zero outer padding expansion.
                 }
                 TextEffectType.TEXT_TAIL -> {
-                    val rad = Math.toRadians(tailAngle.toDouble())
-                    val extX = tailLength * Math.abs(Math.cos(rad)).toFloat()
-                    val extY = tailLength * Math.abs(Math.sin(rad)).toFloat()
-                    val expansion = Math.max(extX, extY) + tailWavyIntensity * 5f + 30f
-                    effectExpansion = Math.max(effectExpansion, expansion)
+                    if (tailLength > 0f) {
+                        val rad = Math.toRadians(tailAngle.toDouble())
+                        val extX = tailLength * Math.abs(Math.cos(rad)).toFloat() + Math.abs(tailOffsetX)
+                        val extY = tailLength * Math.abs(Math.sin(rad)).toFloat() + Math.abs(tailOffsetY)
+                        val waveMargin = tailWavyIntensity * 1.25f
+                        val arrowMargin = if (tailArrowPoint) (fontSize * 0.35f).coerceAtLeast(24f) else 0f
+                        val expansion = (Math.max(extX, extY) + waveMargin + tailThickness * 0.5f + arrowMargin + 16f)
+                            .coerceAtMost(600f)
+                        effectExpansion = Math.max(effectExpansion, expansion)
+                    }
                 }
                 TextEffectType.BLOCK_EXTRUDE_3D -> {
                     effectExpansion = Math.max(effectExpansion, extrudeDepth + extrudeOutlineWidth + 8f)
@@ -2205,7 +2212,16 @@ class TextLayer(
         } else {
             RectF(-w / 2f - pad, -h / 2f - pad, w / 2f + pad, h / 2f + pad)
         }
-        val saveCount = canvas.saveLayer(bounds, layerPaint)
+        val hasLayerErase = eraseMask != null || activeErasePath != null
+        val hasLayerSpeedLine = !skipEffects && (currentEffect == TextEffectType.SPEED_LINE || secondaryEffect == TextEffectType.SPEED_LINE || tertiaryEffect == TextEffectType.SPEED_LINE)
+        val needsSaveLayer = layerPaint.alpha < 255 ||
+                blendMode != "NORMAL" ||
+                isOpacityGradient ||
+                hasLayerErase ||
+                (isWarpActive && (erasePaths.isNotEmpty() || activeErasePath != null)) ||
+                hasLayerSpeedLine ||
+                patternName != null
+        val saveCount = if (needsSaveLayer) canvas.saveLayer(bounds, layerPaint) else canvas.save()
 
         val activeEffects = mutableListOf<TextEffectType>()
         if (currentEffect != TextEffectType.NONE && currentEffect != TextEffectType.MULTI_GRADIENT && currentEffect != TextEffectType.SPEED_LINE && currentEffect != TextEffectType.WOOD_SCRATCH && currentEffect != TextEffectType.TEXT_TAIL) activeEffects.add(currentEffect)
@@ -2311,86 +2327,102 @@ class TextLayer(
                  val pad = calculatePadding()
                  val hasErase = eraseMask != null || activeErasePath != null
                  if (hasErase) {
-                     val bmpW = ceil((w + pad * 2) * qualityScale).toInt()
-                     val bmpH = ceil((ch + pad * 2) * qualityScale).toInt()
+                     val rawW = (w + pad * 2).coerceAtLeast(1f)
+                     val rawH = (ch + pad * 2).coerceAtLeast(1f)
+                     val maxDimScale = Math.min(2048f / rawW, 2048f / rawH).coerceAtMost(1f)
+                     val eraseQualityScale = (qualityScale * maxDimScale).coerceAtLeast(0.1f)
+                     val bmpW = ceil(rawW * eraseQualityScale).toInt().coerceIn(1, 2048)
+                     val bmpH = ceil(rawH * eraseQualityScale).toInt().coerceIn(1, 2048)
                      if (bmpW > 0 && bmpH > 0) {
                          // 1. Ensure cleanContentCache is valid
-                         val cleanHash = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects = false, viewScale = viewScale)
+                         val cleanHash = calculateCleanContentHash(w, ch, pad, eraseQualityScale, skipEffects = false, viewScale = viewScale)
                          val cleanValid = cleanContentCache != null && !cleanContentCache!!.isRecycled &&
                                  cleanContentCache!!.width == bmpW && cleanContentCache!!.height == bmpH &&
                                  cleanContentHash == cleanHash
 
                          if (!cleanValid) {
                              cleanContentCache?.recycle()
-                             val newClean = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                             val c = Canvas(newClean)
-                             c.scale(qualityScale, qualityScale)
-                             c.translate(pad, pad)
-                             drawCleanContent(c, layout, w, ch, skipEffects = false, viewScale = viewScale)
-                             cleanContentCache = newClean
-                             cleanContentHash = cleanHash
-                             erasedContentHash = -1 // force update erased content
+                             cleanContentCache = null
+                             try {
+                                 val newClean = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                 val c = Canvas(newClean)
+                                 c.scale(eraseQualityScale, eraseQualityScale)
+                                 c.translate(pad, pad)
+                                 drawCleanContent(c, layout, w, ch, skipEffects = false, viewScale = viewScale)
+                                 cleanContentCache = newClean
+                                 cleanContentHash = cleanHash
+                                 erasedContentHash = -1 // force update erased content
+                             } catch (_: OutOfMemoryError) {
+                                 cleanContentCache = null
+                                 cleanContentHash = -1
+                             }
                          }
 
-                         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+                         val cachedClean = cleanContentCache
+                         if (cachedClean != null && !cachedClean.isRecycled) {
+                             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
 
-                         val destRect = RectF(
-                             -w / 2f - pad,
-                             -h / 2f - pad,
-                             -w / 2f - pad + cleanContentCache!!.width / qualityScale,
-                             -h / 2f - pad + cleanContentCache!!.height / qualityScale
-                         )
-
-                         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                         }
-                         val maskDest = if (eraseMask != null) {
-                             RectF(
+                             val destRect = RectF(
                                  -w / 2f - pad,
                                  -h / 2f - pad,
-                                 w / 2f + pad,
-                                 -h / 2f + ch + pad
+                                 -w / 2f - pad + cachedClean.width / eraseQualityScale,
+                                 -h / 2f - pad + cachedClean.height / eraseQualityScale
                              )
-                         } else null
 
-                         val previewPaint = if (activeErasePath != null) {
-                             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                 color = Color.BLACK
-                                 style = Paint.Style.STROKE
-                                 strokeWidth = activeEraseSize
-                                 alpha = activeEraseOpacity
-                                 strokeCap = Paint.Cap.ROUND
-                                 strokeJoin = Paint.Join.ROUND
+                             val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                  xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                                 if (activeEraseHardness < 100) {
-                                     val radius = activeEraseSize / 2f
-                                     val blur = radius * (1f - (activeEraseHardness / 100f))
-                                     if (blur > 0.5f) {
-                                         maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                             }
+                             val maskDest = if (eraseMask != null) {
+                                 RectF(
+                                     -w / 2f - pad,
+                                     -h / 2f - pad,
+                                     w / 2f + pad,
+                                     -h / 2f + ch + pad
+                                 )
+                             } else null
+
+                             val previewPaint = if (activeErasePath != null) {
+                                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                     color = Color.BLACK
+                                     style = Paint.Style.STROKE
+                                     strokeWidth = activeEraseSize
+                                     alpha = activeEraseOpacity
+                                     strokeCap = Paint.Cap.ROUND
+                                     strokeJoin = Paint.Join.ROUND
+                                     xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                                     if (activeEraseHardness < 100) {
+                                         val radius = activeEraseSize / 2f
+                                         val blur = radius * (1f - (activeEraseHardness / 100f))
+                                         if (blur > 0.5f) {
+                                             maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                                         }
                                      }
                                  }
-                             }
-                         } else null
+                             } else null
 
-                         if (fixedHeight != null && fixedHeight!! > 0) {
-                             canvas.save()
-                             canvas.clipRect(-w / 2f - pad, -h / 2f - pad, w / 2f + pad, h / 2f + pad)
-                             canvas.drawBitmap(cleanContentCache!!, null, destRect, paint)
-                             if (eraseMask != null && maskDest != null) {
-                                 canvas.drawBitmap(eraseMask!!, null, maskDest, maskPaint)
+                             if (fixedHeight != null && fixedHeight!! > 0) {
+                                 canvas.save()
+                                 canvas.clipRect(-w / 2f - pad, -h / 2f - pad, w / 2f + pad, h / 2f + pad)
+                                 canvas.drawBitmap(cachedClean, null, destRect, paint)
+                                 if (eraseMask != null && maskDest != null) {
+                                     canvas.drawBitmap(eraseMask!!, null, maskDest, maskPaint)
+                                 }
+                                 if (activeErasePath != null && previewPaint != null) {
+                                     canvas.drawPath(activeErasePath!!, previewPaint)
+                                 }
+                                 canvas.restore()
+                             } else {
+                                 canvas.drawBitmap(cachedClean, null, destRect, paint)
+                                 if (eraseMask != null && maskDest != null) {
+                                     canvas.drawBitmap(eraseMask!!, null, maskDest, maskPaint)
+                                 }
+                                 if (activeErasePath != null && previewPaint != null) {
+                                     canvas.drawPath(activeErasePath!!, previewPaint)
+                                 }
                              }
-                             if (activeErasePath != null && previewPaint != null) {
-                                 canvas.drawPath(activeErasePath!!, previewPaint)
-                             }
-                             canvas.restore()
                          } else {
-                             canvas.drawBitmap(cleanContentCache!!, null, destRect, paint)
-                             if (eraseMask != null && maskDest != null) {
-                                 canvas.drawBitmap(eraseMask!!, null, maskDest, maskPaint)
-                             }
-                             if (activeErasePath != null && previewPaint != null) {
-                                 canvas.drawPath(activeErasePath!!, previewPaint)
-                             }
+                             canvas.translate(dx, dy)
+                             drawContent(canvas, layout, w, h, skipEffects = skipEffects, viewScale = viewScale)
                          }
                      }
                  } else {
@@ -2413,11 +2445,11 @@ class TextLayer(
                                  fullEffectBitmapCache!!.width == bmpW && fullEffectBitmapCache!!.height == bmpH &&
                                  fullEffectBitmapHash == fullHash
 
-                         val cachedBmp: Bitmap
+                         var cachedBmp: Bitmap? = null
                          if (skipEffects) {
                              if (fullValid) {
                                  // Dual-slot: reuse hot full-effect cache during pan/zoom without overwriting it
-                                 cachedBmp = fullEffectBitmapCache!!
+                                 cachedBmp = fullEffectBitmapCache
                              } else {
                                  val fastHash = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects = true, viewScale = viewScale)
                                  val fastValid = fastEffectBitmapCache != null && !fastEffectBitmapCache!!.isRecycled &&
@@ -2425,37 +2457,54 @@ class TextLayer(
                                          fastEffectBitmapHash == fastHash
                                  if (!fastValid) {
                                      fastEffectBitmapCache?.recycle()
-                                     val newFast = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                                     val c = Canvas(newFast)
-                                     c.scale(qualityScale, qualityScale)
-                                     c.translate(pad, pad)
-                                     drawContent(c, layout, w, h, skipEffects = true, viewScale = viewScale)
-                                     fastEffectBitmapCache = newFast
-                                     fastEffectBitmapHash = fastHash
+                                     fastEffectBitmapCache = null
+                                     try {
+                                         val newFast = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                         val c = Canvas(newFast)
+                                         c.scale(qualityScale, qualityScale)
+                                         c.translate(pad, pad)
+                                         drawContent(c, layout, w, h, skipEffects = true, viewScale = viewScale)
+                                         fastEffectBitmapCache = newFast
+                                         fastEffectBitmapHash = fastHash
+                                     } catch (_: OutOfMemoryError) {
+                                         fastEffectBitmapCache = null
+                                         fastEffectBitmapHash = -1
+                                     }
                                  }
-                                 cachedBmp = fastEffectBitmapCache!!
+                                 cachedBmp = fastEffectBitmapCache
                              }
                          } else {
                              if (!fullValid) {
                                  fullEffectBitmapCache?.recycle()
-                                 val newFull = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                                 val c = Canvas(newFull)
-                                 c.scale(qualityScale, qualityScale)
-                                 c.translate(pad, pad)
-                                 drawContent(c, layout, w, h, skipEffects = false, viewScale = viewScale)
-                                 fullEffectBitmapCache = newFull
-                                 fullEffectBitmapHash = fullHash
+                                 fullEffectBitmapCache = null
+                                 try {
+                                     val newFull = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                     val c = Canvas(newFull)
+                                     c.scale(qualityScale, qualityScale)
+                                     c.translate(pad, pad)
+                                     drawContent(c, layout, w, h, skipEffects = false, viewScale = viewScale)
+                                     fullEffectBitmapCache = newFull
+                                     fullEffectBitmapHash = fullHash
+                                 } catch (_: OutOfMemoryError) {
+                                     fullEffectBitmapCache = null
+                                     fullEffectBitmapHash = -1
+                                 }
                              }
-                             cachedBmp = fullEffectBitmapCache!!
+                             cachedBmp = fullEffectBitmapCache
                          }
 
-                         val destRect = RectF(
-                             -w / 2f - pad,
-                             -h / 2f - pad,
-                             -w / 2f - pad + cachedBmp.width / qualityScale,
-                             -h / 2f - pad + cachedBmp.height / qualityScale
-                         )
-                         canvas.drawBitmap(cachedBmp, null, destRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                         if (cachedBmp != null && !cachedBmp.isRecycled) {
+                             val destRect = RectF(
+                                 -w / 2f - pad,
+                                 -h / 2f - pad,
+                                 -w / 2f - pad + cachedBmp.width / qualityScale,
+                                 -h / 2f - pad + cachedBmp.height / qualityScale
+                             )
+                             canvas.drawBitmap(cachedBmp, null, destRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                         } else {
+                             canvas.translate(dx, dy)
+                             drawContent(canvas, layout, w, h, skipEffects = skipEffects, viewScale = viewScale)
+                         }
                      } else {
                          // If fixedHeight is set, we need to clip the content area
                          if (fixedHeight != null && fixedHeight!! > 0) {
@@ -3630,76 +3679,111 @@ class TextLayer(
 
         val tailPath = if (currentEffect == TextEffectType.TEXT_TAIL || secondaryEffect == TextEffectType.TEXT_TAIL || tertiaryEffect == TextEffectType.TEXT_TAIL) {
             if (layout.lineCount > 0 && tailLength > 0f) {
-                val path = android.graphics.Path()
                 val lastLine = layout.lineCount - 1
-
                 // 1. Tambahkan tailOffsetX dan tailOffsetY ke titik awal (Origin)
                 val startX = layout.getLineRight(lastLine) - (fontSize * 0.15f) + tailOffsetX
                 val startY = (layout.getLineBaseline(lastLine) + layout.getLineTop(lastLine)) / 2f + (fontSize * 0.1f) + tailOffsetY
-                path.moveTo(startX, startY)
 
-                val rad = Math.toRadians(tailAngle.toDouble())
-                val dirX = Math.cos(rad).toFloat()
-                val dirY = Math.sin(rad).toFloat()
-                val perpX = -Math.sin(rad).toFloat()
-                val perpY = Math.cos(rad).toFloat()
+                var hash = 17
+                hash = 31 * hash + startX.toBits()
+                hash = 31 * hash + startY.toBits()
+                hash = 31 * hash + tailLength.toBits()
+                hash = 31 * hash + tailWavyIntensity.toBits()
+                hash = 31 * hash + tailAngle.toBits()
+                hash = 31 * hash + tailSeed.hashCode()
+                hash = 31 * hash + tailArrowPoint.hashCode()
+                hash = 31 * hash + fontSize.toBits()
 
-                val steps = Math.ceil(tailLength.toDouble() / 2.0).toInt().coerceAtLeast(20)
-                var lastX = startX
-                var lastY = startY
-                var prevX = startX
-                var prevY = startY
+                if (cachedTailPath != null && cachedTailPathHash == hash) {
+                    cachedTailPath
+                } else {
+                    val path = android.graphics.Path()
+                    path.moveTo(startX, startY)
 
-                // 2. Inisialisasi Random menggunakan tailSeed untuk membuat variasi fase gelombang
-                val tailRandom = java.util.Random(tailSeed)
-                val phase1 = tailRandom.nextDouble() * Math.PI * 2
-                val phase2 = tailRandom.nextDouble() * Math.PI * 2
-                val phase3 = tailRandom.nextDouble() * Math.PI * 2
+                    val rad = Math.toRadians(tailAngle.toDouble())
+                    val dirX = Math.cos(rad).toFloat()
+                    val dirY = Math.sin(rad).toFloat()
 
-                for (i in 1..steps) {
-                    val t = i.toFloat() / steps
-                    val d = t * tailLength
+                    var lastX: Float
+                    var lastY: Float
+                    var prevX = startX
+                    var prevY = startY
 
-                    // 3. Masukkan phase offset ke dalam gelombang dengan frekuensi dan amplop yang dinormalisasi agar gelombang proporsional dan tidak radikal
-                    val envelope = (t * 3f).coerceAtMost(1f)
-                    val wave1 = Math.sin(d * 0.035 + phase1)
-                    val wave2 = Math.sin(d * 0.08 + phase2) * 0.35
-                    val wave3 = Math.sin(d * 0.015 + phase3) * 0.5
-                    val waveOffset = (wave1 + wave2 + wave3).toFloat() * envelope * (tailWavyIntensity * 0.6f)
+                    if (tailWavyIntensity <= 0.01f) {
+                        // Straight tail fast path: single segment, zero trigonometry loop
+                        lastX = startX + tailLength * dirX
+                        lastY = startY + tailLength * dirY
+                        path.lineTo(lastX, lastY)
+                    } else {
+                        val perpX = -dirY
+                        val perpY = dirX
+                        val steps = Math.ceil(tailLength.toDouble() / 6.0).toInt().coerceIn(8, 64)
+                        lastX = startX
+                        lastY = startY
 
-                    val px = startX + d * dirX + waveOffset * perpX
-                    val py = startY + d * dirY + waveOffset * perpY
-                    path.lineTo(px, py)
-                    if (i == steps - 1) {
-                        prevX = px
-                        prevY = py
+                        // 2. Inisialisasi Random menggunakan tailSeed untuk membuat variasi fase gelombang
+                        val tailRandom = java.util.Random(tailSeed)
+                        val phase1 = tailRandom.nextDouble() * Math.PI * 2
+                        val phase2 = tailRandom.nextDouble() * Math.PI * 2
+                        val phase3 = tailRandom.nextDouble() * Math.PI * 2
+
+                        var curX = startX
+                        var curY = startY
+                        for (i in 1..steps) {
+                            val t = i.toFloat() / steps
+                            val d = t * tailLength
+
+                            // 3. Masukkan phase offset ke dalam gelombang dengan frekuensi dan amplop yang dinormalisasi agar gelombang proporsional dan tidak radikal
+                            val envelope = (t * 3f).coerceAtMost(1f)
+                            val wave1 = Math.sin(d * 0.035 + phase1)
+                            val wave2 = Math.sin(d * 0.08 + phase2) * 0.35
+                            val wave3 = Math.sin(d * 0.015 + phase3) * 0.5
+                            val waveOffset = (wave1 + wave2 + wave3).toFloat() * envelope * (tailWavyIntensity * 0.6f)
+
+                            val px = startX + d * dirX + waveOffset * perpX
+                            val py = startY + d * dirY + waveOffset * perpY
+                            if (i == 1) {
+                                path.lineTo(px, py)
+                            } else {
+                                val midX = (curX + px) * 0.5f
+                                val midY = (curY + py) * 0.5f
+                                path.quadTo(curX, curY, midX, midY)
+                            }
+                            if (i == steps) {
+                                path.lineTo(px, py)
+                                prevX = curX
+                                prevY = curY
+                                lastX = px
+                                lastY = py
+                            }
+                            curX = px
+                            curY = py
+                        }
                     }
-                    if (i == steps) {
-                        lastX = px
-                        lastY = py
+
+                    if (tailArrowPoint) {
+                        val tipAngle = Math.atan2((lastY - prevY).toDouble(), (lastX - prevX).toDouble())
+                        val arrowLen = (fontSize * 0.25f).coerceAtLeast(20f)
+                        val tipX = lastX + Math.cos(tipAngle).toFloat() * (arrowLen * 0.3f)
+                        val tipY = lastY + Math.sin(tipAngle).toFloat() * (arrowLen * 0.3f)
+
+                        val leftAngle = tipAngle + Math.toRadians(145.0)
+                        val rightAngle = tipAngle - Math.toRadians(145.0)
+
+                        val leftX = tipX + arrowLen * Math.cos(leftAngle).toFloat()
+                        val leftY = tipY + arrowLen * Math.sin(leftAngle).toFloat()
+
+                        val rightX = tipX + arrowLen * Math.cos(rightAngle).toFloat()
+                        val rightY = tipY + arrowLen * Math.sin(rightAngle).toFloat()
+
+                        path.moveTo(leftX, leftY)
+                        path.lineTo(tipX, tipY)
+                        path.lineTo(rightX, rightY)
                     }
+                    cachedTailPath = path
+                    cachedTailPathHash = hash
+                    path
                 }
-
-                if (tailArrowPoint) {
-                    val tipAngle = Math.atan2((lastY - prevY).toDouble(), (lastX - prevX).toDouble())
-                    val arrowLen = (fontSize * 0.25f).coerceAtLeast(20f)
-                    val tipX = lastX + Math.cos(tipAngle).toFloat() * (arrowLen * 0.3f)
-                    val tipY = lastY + Math.sin(tipAngle).toFloat() * (arrowLen * 0.3f)
-
-                    val leftAngle = tipAngle + Math.toRadians(145.0)
-                    val rightAngle = tipAngle - Math.toRadians(145.0)
-
-                    val leftX = tipX + arrowLen * Math.cos(leftAngle).toFloat()
-                    val leftY = tipY + arrowLen * Math.sin(leftAngle).toFloat()
-
-                    val rightX = tipX + arrowLen * Math.cos(rightAngle).toFloat()
-                    val rightY = tipY + arrowLen * Math.sin(rightAngle).toFloat()
-
-                    path.moveTo(leftX, leftY)
-                    path.lineTo(tipX, tipY)
-                    path.lineTo(rightX, rightY)
-                }
-                path
             } else null
         } else null
 
