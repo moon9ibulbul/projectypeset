@@ -2957,6 +2957,22 @@ class TextLayer(
         )
     }
 
+    private fun evaluateFullLayerBezierRaw(mesh: FloatArray, rows: Int, cols: Int, u: Float, v: Float, outPoint: FloatArray) {
+        var x = 0f
+        var y = 0f
+        for (i in 0..rows) {
+            val b_i = bernstein(rows, i, v)
+            for (j in 0..cols) {
+                val basis = b_i * bernstein(cols, j, u)
+                val idx = (i * (cols + 1) + j) * 2
+                x += mesh[idx] * basis
+                y += mesh[idx + 1] * basis
+            }
+        }
+        outPoint[0] = x
+        outPoint[1] = y
+    }
+
     fun evaluateFullLayerBezierSurface(u: Float, v: Float, outPoint: FloatArray) {
         val mesh = _warpMesh
         if (mesh == null) {
@@ -2966,20 +2982,38 @@ class TextLayer(
         }
         val rows = _warpRows
         val cols = _warpCols
-        var x = 0f
-        var y = 0f
-        for (i in 0..rows) {
-            for (j in 0..cols) {
-                val b_i = bernstein(rows, i, v)
-                val b_j = bernstein(cols, j, u)
-                val basis = b_i * b_j
-                val idx = (i * (cols + 1) + j) * 2
-                x += mesh[idx] * basis
-                y += mesh[idx + 1] * basis
-            }
+        if (u in 0f..1f && v in 0f..1f) {
+            evaluateFullLayerBezierRaw(mesh, rows, cols, u, v, outPoint)
+            return
         }
-        outPoint[0] = x
-        outPoint[1] = y
+        // Linear tangent extrapolation outside [0, 1] prevents higher-order Bernstein polynomials
+        // from exploding to tens of thousands of pixels when large padding (e.g. TEXT_TAIL) extends
+        // far outside the text box.
+        val uc = u.coerceIn(0f, 1f)
+        val vc = v.coerceIn(0f, 1f)
+        evaluateFullLayerBezierRaw(mesh, rows, cols, uc, vc, outPoint)
+        val baseX = outPoint[0]
+        val baseY = outPoint[1]
+        var rx = baseX
+        var ry = baseY
+        val eps = 0.01f
+        val tmp = FloatArray(2)
+        if (u != uc) {
+            val u2 = if (uc < 0.5f) uc + eps else uc - eps
+            evaluateFullLayerBezierRaw(mesh, rows, cols, u2, vc, tmp)
+            val du = (u - uc) / (u2 - uc)
+            rx += (tmp[0] - baseX) * du
+            ry += (tmp[1] - baseY) * du
+        }
+        if (v != vc) {
+            val v2 = if (vc < 0.5f) vc + eps else vc - eps
+            evaluateFullLayerBezierRaw(mesh, rows, cols, uc, v2, tmp)
+            val dv = (v - vc) / (v2 - vc)
+            rx += (tmp[0] - baseX) * dv
+            ry += (tmp[1] - baseY) * dv
+        }
+        outPoint[0] = rx
+        outPoint[1] = ry
     }
 
     fun evaluateBezierSurfaceForCharacter(charIndex: Int, u: Float, v: Float, outPoint: FloatArray) {
@@ -3444,8 +3478,12 @@ class TextLayer(
                 getErasedContentBitmap(layout, w, ch, pad, qualityScale, bmpW, bmpH, skipEffects = skipEffects, viewScale = viewScale)
             }
 
-            val meshW = 20
-            val meshH = 20
+            // Scale mesh density proportionally when padding (e.g. TEXT_TAIL) makes renderW/renderH
+            // much larger than w/h, so the main text keeps ~20 subdivisions instead of 2-4 coarse
+            // triangles that cause visible wavy distortion.
+            val maxMesh = if (skipEffects) 64 else 80
+            val meshW = ceil(20f * (renderW / w.coerceAtLeast(1f))).toInt().coerceIn(20, maxMesh)
+            val meshH = ceil(20f * (renderH / h.coerceAtLeast(1f))).toInt().coerceIn(20, maxMesh)
             val paddedVerts = FloatArray((meshW + 1) * (meshH + 1) * 2)
             val outPoint = FloatArray(2)
             var idx = 0
@@ -3461,8 +3499,33 @@ class TextLayer(
                 }
             }
 
-            val targetBmpW = ceil(bounds.width() * qualityScale).toInt()
-            val targetBmpH = ceil(bounds.height() * qualityScale).toInt()
+            val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && !isFreshBmp && isDrawingStrokePass
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+
+            // Fast path during active interaction (pan/zoom/warp drag/slider) when post-warp strokes
+            // are not needed: draw the mesh directly to canvas and avoid allocating/recycling a large
+            // morphed bitmap every frame.
+            if (skipEffects && !hasStrokes) {
+                stroke1BmpCache?.recycle(); stroke1BmpCache = null; stroke1BmpHash = 0
+                stroke2BmpCache?.recycle(); stroke2BmpCache = null; stroke2BmpHash = 0
+                stroke3BmpCache?.recycle(); stroke3BmpCache = null; stroke3BmpHash = 0
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    canvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, paint)
+                } else {
+                    canvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, null)
+                }
+                return
+            }
+
+            val boundsW = bounds.width().coerceAtLeast(1f)
+            val boundsH = bounds.height().coerceAtLeast(1f)
+            val maxMorphDim = 2048f
+            val maxMorphPixels = 2048f * 2048f
+            val dimCap = Math.min(maxMorphDim / boundsW, maxMorphDim / boundsH)
+            val areaCap = kotlin.math.sqrt((maxMorphPixels / (boundsW * boundsH)).toDouble()).toFloat()
+            val morphScale = qualityScale.coerceAtMost(Math.min(dimCap, areaCap)).coerceAtLeast(0.05f)
+            val targetBmpW = ceil(boundsW * morphScale).toInt().coerceIn(1, 2048)
+            val targetBmpH = ceil(boundsH * morphScale).toInt().coerceIn(1, 2048)
 
             val contentHash = if (isFreshBmp) assembledWarpBmpHash else erasedContentHash
             // `cleanContentHash` is only refreshed by the CPU effects path. When effects are drawn on
@@ -3470,32 +3533,40 @@ class TextLayer(
             // morphed warp bitmap keep rendering the previous text until Box Scale changed the key.
             // Recompute the hash from live content so edits always invalidate the warped output.
             val liveContentHash = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects, viewScale = viewScale)
-            val shapeHash = listOf(liveContentHash, contentHash, _warpRows, _warpCols, _warpMesh?.contentHashCode() ?: 0, bounds.left, bounds.top, qualityScale).hashCode()
+            val shapeHash = listOf(liveContentHash, contentHash, _warpRows, _warpCols, _warpMesh?.contentHashCode() ?: 0, bounds.left, bounds.top, morphScale).hashCode()
             if (morphedBmpCache == null || morphedBmpCache!!.isRecycled || morphedBmpCache!!.width != targetBmpW || morphedBmpCache!!.height != targetBmpH || morphedBmpHash != shapeHash) {
                 recycleMorphedCaches()
-                val morphedBmp = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
-                val tempCanvas = Canvas(morphedBmp)
-                tempCanvas.scale(qualityScale, qualityScale)
-                tempCanvas.translate(-bounds.left, -bounds.top)
-                val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    tempCanvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, tempPaint)
-                } else {
-                    tempCanvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, null)
+                try {
+                    val morphedBmp = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
+                    val tempCanvas = Canvas(morphedBmp)
+                    tempCanvas.scale(morphScale, morphScale)
+                    tempCanvas.translate(-bounds.left, -bounds.top)
+                    val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        tempCanvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, tempPaint)
+                    } else {
+                        tempCanvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, null)
+                    }
+                    morphedBmpCache = morphedBmp
+                    morphedBmpHash = shapeHash
+                } catch (_: OutOfMemoryError) {
+                    recycleMorphedCaches()
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        canvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, paint)
+                    } else {
+                        canvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, null)
+                    }
+                    return
                 }
-                morphedBmpCache = morphedBmp
-                morphedBmpHash = shapeHash
             }
 
-            val morphedBmp = morphedBmpCache!!
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+            val morphedBmp = morphedBmpCache ?: return
 
-            val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && !isFreshBmp && isDrawingStrokePass
             if (hasStrokes) {
                 val holeLayerId = canvas.saveLayer(null, null)
                 // 3rd stroke
                 if (tripleStrokeWidthToUse > 0f && doubleStrokeWidthToUse > 0f) {
-                    val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2) * qualityScale
+                    val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2) * morphScale
                     val stroke3Hash = listOf(shapeHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse, tripleStrokeColor, isGradient, isGradientStroke3).hashCode()
                     if (stroke3BmpCache == null || stroke3BmpCache!!.isRecycled || stroke3BmpHash != stroke3Hash) {
                         stroke3BmpCache?.recycle()
@@ -3531,15 +3602,15 @@ class TextLayer(
                             colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
-                        canvas.scale(1f / qualityScale, 1f / qualityScale)
-                        canvas.drawBitmap(blurredAlphaBmp, (stroke3Offset[0] + bounds.left * qualityScale), (stroke3Offset[1] + bounds.top * qualityScale), strokePaint)
+                        canvas.scale(1f / morphScale, 1f / morphScale)
+                        canvas.drawBitmap(blurredAlphaBmp, (stroke3Offset[0] + bounds.left * morphScale), (stroke3Offset[1] + bounds.top * morphScale), strokePaint)
                         canvas.restore()
                     }
                 }
 
                 // 2nd stroke
                 if (doubleStrokeWidthToUse > 0f) {
-                    val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2) * qualityScale
+                    val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2) * morphScale
                     val stroke2Hash = listOf(shapeHash, strokeWidthToUse, doubleStrokeWidthToUse, doubleStrokeColor, isGradient, isGradientStroke2).hashCode()
                     if (stroke2BmpCache == null || stroke2BmpCache!!.isRecycled || stroke2BmpHash != stroke2Hash) {
                         stroke2BmpCache?.recycle()
@@ -3575,15 +3646,15 @@ class TextLayer(
                             colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
-                        canvas.scale(1f / qualityScale, 1f / qualityScale)
-                        canvas.drawBitmap(blurredAlphaBmp, (stroke2Offset[0] + bounds.left * qualityScale), (stroke2Offset[1] + bounds.top * qualityScale), strokePaint)
+                        canvas.scale(1f / morphScale, 1f / morphScale)
+                        canvas.drawBitmap(blurredAlphaBmp, (stroke2Offset[0] + bounds.left * morphScale), (stroke2Offset[1] + bounds.top * morphScale), strokePaint)
                         canvas.restore()
                     }
                 }
 
                 // 1st stroke
                 if (strokeWidthToUse > 0f) {
-                    val radius = strokeWidthToUse * qualityScale
+                    val radius = strokeWidthToUse * morphScale
                     val stroke1Hash = listOf(shapeHash, strokeWidthToUse, strokeColor, isGradient, isGradientStroke1).hashCode()
                     if (stroke1BmpCache == null || stroke1BmpCache!!.isRecycled || stroke1BmpHash != stroke1Hash) {
                         stroke1BmpCache?.recycle()
@@ -3619,8 +3690,8 @@ class TextLayer(
                             colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
-                        canvas.scale(1f / qualityScale, 1f / qualityScale)
-                        canvas.drawBitmap(blurredAlphaBmp, (stroke1Offset[0] + bounds.left * qualityScale), (stroke1Offset[1] + bounds.top * qualityScale), strokePaint)
+                        canvas.scale(1f / morphScale, 1f / morphScale)
+                        canvas.drawBitmap(blurredAlphaBmp, (stroke1Offset[0] + bounds.left * morphScale), (stroke1Offset[1] + bounds.top * morphScale), strokePaint)
                         canvas.restore()
                     }
                 }
@@ -3641,8 +3712,8 @@ class TextLayer(
                         colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                     }
                     canvas.save()
-                    canvas.scale(1f / qualityScale, 1f / qualityScale)
-                    canvas.drawBitmap(morphedBmp, bounds.left * qualityScale, bounds.top * qualityScale, erasePaint)
+                    canvas.scale(1f / morphScale, 1f / morphScale)
+                    canvas.drawBitmap(morphedBmp, bounds.left * morphScale, bounds.top * morphScale, erasePaint)
                     canvas.restore()
                 }
                 canvas.restoreToCount(holeLayerId)
@@ -3653,8 +3724,8 @@ class TextLayer(
             }
 
             canvas.save()
-            canvas.scale(1f / qualityScale, 1f / qualityScale)
-            canvas.drawBitmap(morphedBmp, bounds.left * qualityScale, bounds.top * qualityScale, paint)
+            canvas.scale(1f / morphScale, 1f / morphScale)
+            canvas.drawBitmap(morphedBmp, bounds.left * morphScale, bounds.top * morphScale, paint)
             canvas.restore()
         }
     }

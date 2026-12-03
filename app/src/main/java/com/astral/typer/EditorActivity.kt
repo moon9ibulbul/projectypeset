@@ -465,6 +465,9 @@ class EditorActivity : AppCompatActivity() {
             recreate()
             currentThemeName = prefsTheme
         }
+        if (::canvasView.isInitialized) {
+            canvasView.refreshPerformancePreferences()
+        }
         startAutosaveTimer()
     }
 

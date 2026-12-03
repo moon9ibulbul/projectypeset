@@ -42,6 +42,10 @@ class AstralCanvasView @JvmOverloads constructor(
     data class ImageTile(val bitmap: android.graphics.Bitmap, val rect: RectF)
     private val backgroundTiles = mutableListOf<ImageTile>()
     private val TILE_SIZE = 1024
+    private var backgroundOverviewBitmap: android.graphics.Bitmap? = null
+    private var backgroundOverviewScale: Float = 1f
+    private val OVERVIEW_MIN_TILES = 6
+    private val OVERVIEW_MAX_DIM = 2048
 
     var isBackgroundModified: Boolean = false
 
@@ -55,6 +59,18 @@ class AstralCanvasView @JvmOverloads constructor(
 
     // Drawing Tools
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tileDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val filteredBitmapDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val rawPanelDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clippingMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+    }
+    private val reusableInverseMatrix = Matrix()
+    private val reusableVisibleViewport = RectF()
+    private val reusableRawViewport = RectF()
+    private val viewMatrixValues = FloatArray(9)
+    private var cachedDisableFastInteraction: Boolean = false
+    private var cachedDisableLOD: Boolean = false
     private val backgroundRect = RectF()
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1651,6 +1667,21 @@ class AstralCanvasView @JvmOverloads constructor(
                 tileCanvas.drawBitmap(source, drawX, drawY, paint)
             }
         }
+        // Keep low-res overview bitmap synchronized with tile edits (e.g. inpainting)
+        val ov = backgroundOverviewBitmap
+        if (ov != null && !ov.isRecycled && backgroundOverviewScale > 0f) {
+            val ovCanvas = Canvas(ov)
+            val ovPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC)
+            }
+            val dstRect = RectF(
+                position.x * backgroundOverviewScale,
+                position.y * backgroundOverviewScale,
+                (position.x + source.width) * backgroundOverviewScale,
+                (position.y + source.height) * backgroundOverviewScale
+            )
+            ovCanvas.drawBitmap(source, null, dstRect, ovPaint)
+        }
         isBackgroundModified = true
         invalidate()
     }
@@ -1836,7 +1867,14 @@ class AstralCanvasView @JvmOverloads constructor(
     private val pathDuplicate = Path()
     private val pathCopyStyle = Path()
 
+    fun refreshPerformancePreferences() {
+        val prefs = context.getSharedPreferences("settings_prefs", Context.MODE_PRIVATE)
+        cachedDisableFastInteraction = prefs.getBoolean("disable_fast_interaction", false)
+        cachedDisableLOD = prefs.getBoolean("disable_lod_scaling", false)
+    }
+
     init {
+        refreshPerformancePreferences()
         // Rotate: Curved Arrow
         pathRotate.moveTo(10f, 0f)
         pathRotate.arcTo(RectF(-10f, -10f, 10f, 10f), 0f, 270f, false)
@@ -2245,10 +2283,9 @@ class AstralCanvasView @JvmOverloads constructor(
     private val zoomIndicatorHideRunnable = Runnable { fadeOutZoomIndicator() }
 
     private fun getCurrentViewScale(): Float {
-        val values = FloatArray(9)
-        viewMatrix.getValues(values)
-        val scaleX = values[Matrix.MSCALE_X]
-        val skewY = values[Matrix.MSKEW_Y]
+        viewMatrix.getValues(viewMatrixValues)
+        val scaleX = viewMatrixValues[Matrix.MSCALE_X]
+        val skewY = viewMatrixValues[Matrix.MSKEW_Y]
         return kotlin.math.sqrt(scaleX * scaleX + skewY * skewY)
     }
 
@@ -2731,6 +2768,7 @@ class AstralCanvasView @JvmOverloads constructor(
             tile.bitmap.recycle()
         }
         backgroundTiles.clear()
+        rebuildBackgroundOverview(null)
         isBackgroundModified = false
 
         for (tile in rawPanelTiles) {
@@ -2742,6 +2780,29 @@ class AstralCanvasView @JvmOverloads constructor(
 
         post {
              centerCanvas()
+        }
+    }
+
+    private fun rebuildBackgroundOverview(source: android.graphics.Bitmap?) {
+        backgroundOverviewBitmap?.let {
+            if (!it.isRecycled) it.recycle()
+        }
+        backgroundOverviewBitmap = null
+        backgroundOverviewScale = 1f
+
+        if (source == null || source.isRecycled || backgroundTiles.size < OVERVIEW_MIN_TILES) return
+        val maxDim = max(source.width, source.height)
+        if (maxDim <= 0) return
+
+        val scale = min(0.25f, OVERVIEW_MAX_DIM.toFloat() / maxDim.toFloat())
+        val ovW = (source.width * scale).roundToInt().coerceAtLeast(1)
+        val ovH = (source.height * scale).roundToInt().coerceAtLeast(1)
+        try {
+            backgroundOverviewBitmap = android.graphics.Bitmap.createScaledBitmap(source, ovW, ovH, true)
+            backgroundOverviewScale = ovW.toFloat() / source.width.toFloat()
+        } catch (_: OutOfMemoryError) {
+            backgroundOverviewBitmap = null
+            backgroundOverviewScale = 1f
         }
     }
 
@@ -2770,6 +2831,7 @@ class AstralCanvasView @JvmOverloads constructor(
         }
         backgroundTiles.clear()
         backgroundTiles.addAll(createTilesFromBitmap(bitmap))
+        rebuildBackgroundOverview(bitmap)
 
         // A replacement base image can have a different resolution than the current canvas.
         // Follow its size so the canvas (and with it saving and exporting) matches the new image.
@@ -3211,19 +3273,24 @@ class AstralCanvasView @JvmOverloads constructor(
         paint.style = Paint.Style.FILL
         canvas.drawRect(backgroundRect, paint)
 
-        // Draw Background Tiles with Frustum Culling (or pre-inpaint original when comparing)
-        if (previewOriginalInpaint && preInpaintOriginalBitmap != null && !preInpaintOriginalBitmap!!.isRecycled) {
-            canvas.drawBitmap(preInpaintOriginalBitmap!!, null, backgroundRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        } else if (backgroundTiles.isNotEmpty()) {
-            val visibleViewport = RectF(0f, 0f, width.toFloat(), height.toFloat())
-            val inverse = Matrix()
-            viewMatrix.invert(inverse)
-            inverse.mapRect(visibleViewport)
+        // Compute visible viewport and view scale once per frame using reusable buffers
+        reusableVisibleViewport.set(0f, 0f, width.toFloat(), height.toFloat())
+        viewMatrix.invert(reusableInverseMatrix)
+        reusableInverseMatrix.mapRect(reusableVisibleViewport)
+        val currentViewScale = getCurrentViewScale()
 
-            val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            for (tile in backgroundTiles) {
-                if (RectF.intersects(tile.rect, visibleViewport)) {
-                    canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, tilePaint)
+        // Draw Background Tiles with Frustum Culling (or low-res overview when zoomed out / pre-inpaint original when comparing)
+        if (previewOriginalInpaint && preInpaintOriginalBitmap != null && !preInpaintOriginalBitmap!!.isRecycled) {
+            canvas.drawBitmap(preInpaintOriginalBitmap!!, null, backgroundRect, filteredBitmapDrawPaint)
+        } else if (backgroundTiles.isNotEmpty()) {
+            val ov = backgroundOverviewBitmap
+            if (ov != null && !ov.isRecycled && currentViewScale <= backgroundOverviewScale * 1.25f) {
+                canvas.drawBitmap(ov, null, backgroundRect, filteredBitmapDrawPaint)
+            } else {
+                for (tile in backgroundTiles) {
+                    if (RectF.intersects(tile.rect, reusableVisibleViewport)) {
+                        canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, tileDrawPaint)
+                    }
                 }
             }
         }
@@ -3238,27 +3305,22 @@ class AstralCanvasView @JvmOverloads constructor(
         com.astral.typer.utils.MultiSelectPropertySync.syncIfNeeded(selectedLayer, multiSelectedLayers)
 
         // Draw Layers
-        drawScene(canvas)
+        drawScene(canvas, reusableVisibleViewport, currentViewScale)
 
         // Draw RAW Panel with Frustum Culling
         if (rawPanelTiles.isNotEmpty()) {
-            val visibleViewport = RectF(0f, 0f, width.toFloat(), height.toFloat())
-            val inverse = Matrix()
-            viewMatrix.invert(inverse)
-            inverse.mapRect(visibleViewport)
-
-            val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            rawPaint.alpha = rawPanelOpacity
+            reusableRawViewport.set(reusableVisibleViewport)
+            rawPanelDrawPaint.alpha = rawPanelOpacity
 
             canvas.save()
             if (rawPanelMode == RawPanelMode.BESIDE) {
                 canvas.translate(canvasWidth.toFloat(), 0f)
-                visibleViewport.offset(-canvasWidth.toFloat(), 0f)
+                reusableRawViewport.offset(-canvasWidth.toFloat(), 0f)
             }
 
             for (tile in rawPanelTiles) {
-                if (RectF.intersects(tile.rect, visibleViewport)) {
-                    canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPaint)
+                if (RectF.intersects(tile.rect, reusableRawViewport)) {
+                    canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPanelDrawPaint)
                 }
             }
             canvas.restore()
@@ -3601,14 +3663,40 @@ class AstralCanvasView @JvmOverloads constructor(
             // First, draw the base (a single layer or every layer of a folder) normally
             for (i in index..groupEnd) drawMember(i, false)
 
+            // Compute a warp-safe bounding box for the clipping mask saveLayer.
+            // Because SRC_ATOP only outputs pixels where the base layer(s) have alpha,
+            // the union of the base layer bounds (which already include warpMesh & padding)
+            // plus a small safety margin cannot clip warped content.
+            var clipBounds: RectF? = null
+            for (i in index..groupEnd) {
+                val baseMember = layersList[i]
+                if (!baseMember.isVisible) continue
+                val memberBounds = baseMember.getCanvasBounds()
+                if (clipBounds == null) {
+                    clipBounds = RectF(memberBounds)
+                } else {
+                    clipBounds.union(memberBounds)
+                }
+            }
+            if (clipBounds != null) {
+                clipBounds.inset(-64f, -64f)
+                if (viewport != null) {
+                    if (!clipBounds.intersect(viewport.left - 16f, viewport.top - 16f, viewport.right + 16f, viewport.bottom + 16f)) {
+                        // Base mask does not intersect the visible viewport, so SRC_ATOP produces no visible pixels.
+                        var endScan = nextIndex
+                        while (endScan < layersList.size && layersList[endScan].isClipped) {
+                            endScan++
+                        }
+                        return endScan
+                    }
+                }
+            }
+
             // Now draw the clipping mask and the clipped layers on top of it
-            val saveCount = canvas.saveLayer(null, null)
+            val saveCount = canvas.saveLayer(clipBounds, null)
             for (i in index..groupEnd) drawMember(i, true)
 
-            val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
-            }
-            canvas.saveLayer(null, clipPaint)
+            canvas.saveLayer(clipBounds, clippingMaskPaint)
             val finalIndex = drawChain(canvas, layersList, nextIndex, viewport, skipEffects, viewScale)
             canvas.restore()
             canvas.restoreToCount(saveCount)
@@ -3642,19 +3730,12 @@ class AstralCanvasView @JvmOverloads constructor(
         }
     }
 
-    private fun drawScene(canvas: Canvas) {
-        val visibleViewport = RectF(0f, 0f, width.toFloat(), height.toFloat())
-        val inverse = Matrix()
-        viewMatrix.invert(inverse)
-        inverse.mapRect(visibleViewport)
-
-        val prefs = context.getSharedPreferences("settings_prefs", Context.MODE_PRIVATE)
-        val disableFastInteraction = prefs.getBoolean("disable_fast_interaction", false)
+    private fun drawScene(canvas: Canvas, visibleViewport: RectF, currentViewScale: Float) {
         // Dragging a size handle re-renders the layer every frame just like pan/zoom, so the
         // same effect skipping applies while the box scale/stretch is being changed.
         // Moving a layer, and especially dragging a warp/perspective point, also re-renders every
         // frame, so the same effect skipping applies. Warped layers are the most expensive case.
-        val isFastInteraction = !disableFastInteraction && (
+        val isFastInteraction = !cachedDisableFastInteraction && (
                 isSliderInteracting ||
                         currentMode == Mode.PAN_ZOOM ||
                         currentMode == Mode.RESIZE_LAYER ||
@@ -3670,8 +3751,7 @@ class AstralCanvasView @JvmOverloads constructor(
                         currentMode == Mode.PERSPECTIVE_DRAG_BL
                 )
 
-        val disableLOD = prefs.getBoolean("disable_lod_scaling", false)
-        val viewScale = if (disableLOD) 1.0f else getCurrentViewScale()
+        val viewScale = if (cachedDisableLOD) 1.0f else currentViewScale
 
         drawLayers(canvas, layers, visibleViewport, isFastInteraction, viewScale)
     }
