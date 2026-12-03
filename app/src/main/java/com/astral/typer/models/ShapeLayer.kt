@@ -1021,8 +1021,9 @@ class ShapeLayer(
             c.translate(pad, pad)
             drawContent(c, w, h, skipEffects = skipEffects, viewScale = viewScale)
 
-            val meshW = 20
-            val meshH = 20
+            val maxMesh = if (skipEffects) 64 else 80
+            val meshW = ceil(20f * ((w + pad * 2f) / w.coerceAtLeast(1f))).toInt().coerceIn(20, maxMesh)
+            val meshH = ceil(20f * ((h + pad * 2f) / h.coerceAtLeast(1f))).toInt().coerceIn(20, maxMesh)
             val paddedVerts = FloatArray((meshW + 1) * (meshH + 1) * 2)
             val outPoint = FloatArray(2)
             var idx = 0

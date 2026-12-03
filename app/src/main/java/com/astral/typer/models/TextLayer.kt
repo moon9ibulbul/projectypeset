@@ -3478,8 +3478,12 @@ class TextLayer(
                 getErasedContentBitmap(layout, w, ch, pad, qualityScale, bmpW, bmpH, skipEffects = skipEffects, viewScale = viewScale)
             }
 
-            val meshW = 20
-            val meshH = 20
+            // Scale mesh density proportionally when padding (e.g. TEXT_TAIL) makes renderW/renderH
+            // much larger than w/h, so the main text keeps ~20 subdivisions instead of 2-4 coarse
+            // triangles that cause visible wavy distortion.
+            val maxMesh = if (skipEffects) 64 else 80
+            val meshW = ceil(20f * (renderW / w.coerceAtLeast(1f))).toInt().coerceIn(20, maxMesh)
+            val meshH = ceil(20f * (renderH / h.coerceAtLeast(1f))).toInt().coerceIn(20, maxMesh)
             val paddedVerts = FloatArray((meshW + 1) * (meshH + 1) * 2)
             val outPoint = FloatArray(2)
             var idx = 0
