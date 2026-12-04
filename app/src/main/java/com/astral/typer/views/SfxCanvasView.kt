@@ -60,7 +60,9 @@ class SfxCanvasView @JvmOverloads constructor(
 
     private var lastTouchX = 0f
     private var lastTouchY = 0f
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var isPanningCanvas = false
+    private var isMultiTouchGesture = false
 
     private var lastFocusX = 0f
     private var lastFocusY = 0f
@@ -117,12 +119,30 @@ class SfxCanvasView @JvmOverloads constructor(
     }
 
     private val scaleGestureDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            lastFocusX = detector.focusX
+            lastFocusY = detector.focusY
+            hasLastFocus = true
+            isMultiTouchGesture = true
+            isPanningCanvas = true
+            selectedPointIndex = -1
+            isDraggingMove = false
+            isDraggingRotate = false
+            return true
+        }
+
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            val scaleFactor = detector.scaleFactor
+            val rawFactor = detector.scaleFactor
+            if (!rawFactor.isFinite() || rawFactor <= 0f) return false
+
+            val currentScale = getCalculatedTotalScale().coerceAtLeast(0.01f)
+            val targetScale = (currentScale * rawFactor).coerceIn(0.1f, 20f)
+            val clampedFactor = targetScale / currentScale
+
             val focusX = detector.focusX
             val focusY = detector.focusY
 
-            viewMatrix.postScale(scaleFactor, scaleFactor, focusX, focusY)
+            viewMatrix.postScale(clampedFactor, clampedFactor, focusX, focusY)
 
             if (hasLastFocus) {
                 val focusDx = focusX - lastFocusX
@@ -370,32 +390,77 @@ class SfxCanvasView @JvmOverloads constructor(
 
         scaleGestureDetector.onTouchEvent(event)
 
-        val pointerCount = event.pointerCount
-        val touchX = event.x
-        val touchY = event.y
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                selectedPointIndex = -1
+                isDraggingMove = false
+                isDraggingRotate = false
+                isPanningCanvas = true
+                isMultiTouchGesture = true
+                hasLastFocus = false
+                return true
+            }
 
-        if (pointerCount >= 2) {
+            MotionEvent.ACTION_POINTER_UP -> {
+                val actionIndex = event.actionIndex
+                val pointerId = event.getPointerId(actionIndex)
+                if (pointerId == activePointerId || event.pointerCount == 2) {
+                    val newIndex = if (actionIndex == 0) 1 else 0
+                    if (newIndex < event.pointerCount) {
+                        activePointerId = event.getPointerId(newIndex)
+                        lastTouchX = event.getX(newIndex)
+                        lastTouchY = event.getY(newIndex)
+                    }
+                } else {
+                    val idx = event.findPointerIndex(activePointerId)
+                    if (idx != -1) {
+                        lastTouchX = event.getX(idx)
+                        lastTouchY = event.getY(idx)
+                    }
+                }
+                hasLastFocus = false
+                return true
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                selectedPointIndex = -1
+                isDraggingMove = false
+                isDraggingRotate = false
+                isPanningCanvas = false
+                isMultiTouchGesture = false
+                hasLastFocus = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                sfxLayer.selectedWarpIndex = -1
+                invalidate()
+                return true
+            }
+        }
+
+        if (event.pointerCount >= 2 || scaleGestureDetector.isInProgress) {
             selectedPointIndex = -1
             isDraggingMove = false
             isDraggingRotate = false
             isPanningCanvas = true
-            lastTouchX = touchX
-            lastTouchY = touchY
+            isMultiTouchGesture = true
             return true
         }
 
-        viewMatrix.invert(invertedMatrix)
-        val layerPoint = floatArrayOf(touchX, touchY)
-        invertedMatrix.mapPoints(layerPoint)
-        val layerX = layerPoint[0]
-        val layerY = layerPoint[1]
-
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
+                val touchX = event.getX(0)
+                val touchY = event.getY(0)
                 lastTouchX = touchX
                 lastTouchY = touchY
+                isMultiTouchGesture = false
                 hasLastFocus = false
                 sfxLayer.selectedWarpIndex = selectedCharIndex
+
+                viewMatrix.invert(invertedMatrix)
+                val layerPoint = floatArrayOf(touchX, touchY)
+                invertedMatrix.mapPoints(layerPoint)
+                val layerX = layerPoint[0]
+                val layerY = layerPoint[1]
 
                 if (currentMode == Mode.VECTOR_EDIT) {
                     val hitIndex = findControlPointAt(layerX, layerY)
@@ -437,15 +502,30 @@ class SfxCanvasView @JvmOverloads constructor(
                 invalidate()
             }
 
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
-                lastTouchX = touchX
-                lastTouchY = touchY
-                hasLastFocus = false
-            }
-
             MotionEvent.ACTION_MOVE -> {
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex == -1) return true
+
+                val touchX = event.getX(pointerIndex)
+                val touchY = event.getY(pointerIndex)
                 val dx = touchX - lastTouchX
                 val dy = touchY - lastTouchY
+
+                if (isMultiTouchGesture) {
+                    if (isPanningCanvas) {
+                        viewMatrix.postTranslate(dx, dy)
+                        invalidate()
+                    }
+                    lastTouchX = touchX
+                    lastTouchY = touchY
+                    return true
+                }
+
+                viewMatrix.invert(invertedMatrix)
+                val layerPoint = floatArrayOf(touchX, touchY)
+                invertedMatrix.mapPoints(layerPoint)
+                val layerX = layerPoint[0]
+                val layerY = layerPoint[1]
 
                 if (currentMode == Mode.VECTOR_EDIT && selectedPointIndex != -1) {
                     val mesh = sfxLayer.letterWarpMeshes[selectedCharIndex]
@@ -518,16 +598,6 @@ class SfxCanvasView @JvmOverloads constructor(
 
                 lastTouchX = touchX
                 lastTouchY = touchY
-            }
-
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                selectedPointIndex = -1
-                isDraggingMove = false
-                isDraggingRotate = false
-                isPanningCanvas = false
-                hasLastFocus = false
-                sfxLayer.selectedWarpIndex = -1
-                invalidate()
             }
         }
 

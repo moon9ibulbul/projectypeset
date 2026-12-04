@@ -337,12 +337,14 @@
                                 android:background="@drawable/bg_button_dynamic" />
                         </LinearLayout>
 
-                        <Button
+                        <androidx.appcompat.widget.AppCompatButton
                             android:id="@+id/btnRemoveRaw"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="Remove RAW Panel"
+                            android:textAllCaps="false"
                             android:textColor="#FF5252"
+                            android:background="@drawable/bg_button_dynamic"
                             android:layout_marginBottom="8dp"/>
 
                     </LinearLayout>

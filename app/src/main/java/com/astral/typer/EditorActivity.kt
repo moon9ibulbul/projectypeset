@@ -1074,16 +1074,21 @@ class EditorActivity : AppCompatActivity() {
             hint = "Describe what should replace the selected area"
             setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
             setHintTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorSecondary))
+            background = androidx.core.content.ContextCompat.getDrawable(this@EditorActivity, R.drawable.bg_input_dynamic)
             textSize = 15f
             minLines = 3
             gravity = Gravity.TOP
             setText("Remove Text")
             setSelection(text.length)
-            setPadding(dpToPx(8), dpToPx(8), dpToPx(8), dpToPx(8))
+            setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(10))
+        }
+        val inputContainer = FrameLayout(this).apply {
+            setPadding(dpToPx(20), dpToPx(12), dpToPx(20), dpToPx(4))
+            addView(input, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Enter Prompt")
-            .setView(input)
+            .setView(inputContainer)
             .setPositiveButton("Submit", null)
             .setNegativeButton("Cancel", null)
             .create()
@@ -1344,7 +1349,7 @@ class EditorActivity : AppCompatActivity() {
 
         // Top Bar Add Button
         binding.btnAdd.setOnClickListener { view ->
-            val popup = android.widget.PopupMenu(this, view)
+            val popup = androidx.appcompat.widget.PopupMenu(this, view)
             popup.menu.add("Text")
             popup.menu.add("Image")
             popup.menu.add("Shape")
@@ -5757,11 +5762,8 @@ class EditorActivity : AppCompatActivity() {
             // Consume touches on empty toolbar areas so they never fall through to the canvas below
             isClickable = true
             isFocusable = true
-            // Add background as requested
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#80000000")) // 50% opacity black
-                cornerRadius = dpToPx(16).toFloat()
-            }
+            // Dynamic theme panel background
+            background = androidx.core.content.ContextCompat.getDrawable(this@EditorActivity, R.drawable.bg_panel_dynamic)
             setPadding(16, 16, 16, 16)
 
             layoutParams = FrameLayout.LayoutParams(
@@ -5800,7 +5802,11 @@ class EditorActivity : AppCompatActivity() {
             }
         }
 
-        val spinner = android.widget.Spinner(this)
+        val spinner = android.widget.Spinner(this).apply {
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appIconTint)
+            )
+        }
         val adapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, modes)
         adapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
         spinner.adapter = adapter
@@ -5892,10 +5898,7 @@ class EditorActivity : AppCompatActivity() {
             textSize = 11f
             setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
             setPadding(dpToPx(8), dpToPx(4), dpToPx(8), dpToPx(4))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#44FFFFFF"))
-                cornerRadius = dpToPx(8).toFloat()
-            }
+            background = androidx.core.content.ContextCompat.getDrawable(this@EditorActivity, R.drawable.bg_button_dynamic)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dpToPx(8), 0, 0, 0)
             }
@@ -6969,7 +6972,7 @@ class EditorActivity : AppCompatActivity() {
                 selectedStyleFolderId = folder.id
                 showStyleMenu()
             }, onLongClick = {
-                val popup = android.widget.PopupMenu(this, topRow)
+                val popup = androidx.appcompat.widget.PopupMenu(this, topRow)
                 popup.menu.add("Rename Folder")
                 popup.menu.add("Delete Folder")
                 popup.setOnMenuItemClickListener { menuItem ->
@@ -7099,7 +7102,7 @@ class EditorActivity : AppCompatActivity() {
                 },
                 onLongClick = { view, _, style ->
                     if (!isStyleRearrangeMode) {
-                        val popup = android.widget.PopupMenu(this, view)
+                        val popup = androidx.appcompat.widget.PopupMenu(this, view)
                         popup.menu.add("Move to Folder")
                         popup.menu.add("Rename")
                         popup.menu.add("Delete")
@@ -8307,7 +8310,7 @@ class EditorActivity : AppCompatActivity() {
 
         // 5. Overflow (Dots)
         addIcon(R.drawable.ic_more_vert) { view ->
-            val popup = android.widget.PopupMenu(this, view)
+            val popup = androidx.appcompat.widget.PopupMenu(this, view)
             popup.menu.add("UPPERCASE")
             popup.menu.add("lowercase")
             popup.menu.add("Capitalize Each Word")
