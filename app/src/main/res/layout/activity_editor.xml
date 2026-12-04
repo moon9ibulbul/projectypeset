@@ -750,6 +750,14 @@
             </LinearLayout>
         </HorizontalScrollView>
 
+        <!-- Cut Canvas Controls (Hidden by default) -->
+        <include
+            android:id="@+id/cutCanvasControls"
+            layout="@layout/layout_cut_canvas_controls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
     </FrameLayout>
 
     <!-- Property Detail Panel (e.g. Color Picker) - Overlay -->

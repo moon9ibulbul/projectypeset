@@ -223,6 +223,20 @@
                                 android:layout_marginBottom="8dp"/>
 
                             <Button
+                                android:id="@+id/btnResizeCanvas"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Resize Canvas"
+                                android:layout_marginBottom="8dp"/>
+
+                            <Button
+                                android:id="@+id/btnCutCanvas"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Cut Canvas"
+                                android:layout_marginBottom="8dp"/>
+
+                            <Button
                                 android:id="@+id/btnConvertToSmartShape"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"

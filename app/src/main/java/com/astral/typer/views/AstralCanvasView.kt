@@ -1532,6 +1532,808 @@ class AstralCanvasView @JvmOverloads constructor(
         }
     }
 
+    // ==================== CUT CANVAS MODE ====================
+    enum class CutCanvasHandle {
+        NONE, TL, TR, BR, BL, LEFT, TOP, RIGHT, BOTTOM, MOVE
+    }
+
+    var isCutCanvasMode: Boolean = false
+        private set
+
+    private var cutCanvasQuarterTurns: Int = 0
+    private var cutCanvasMirrorH: Boolean = false
+    private var cutCanvasMirrorV: Boolean = false
+    private var cutCanvasFineAngle: Float = 0f
+
+    private val cutCanvasCropRect = RectF()
+    private val cutCanvasBaseCropRect = RectF()
+    private var cutCanvasAspectLocked: Boolean = false
+    private var cutCanvasLockedRatio: Float = 0f // width / height
+
+    private var cutCanvasDragHandle = CutCanvasHandle.NONE
+    private val cutCanvasDragStartRect = RectF()
+    private var cutCanvasDragStartX = 0f
+    private var cutCanvasDragStartY = 0f
+
+    private var cutCanvasGridAlpha: Float = 0f
+    private var cutCanvasGridAnimator: android.animation.ValueAnimator? = null
+    private val hideCutCanvasGridRunnable = Runnable { animateCutCanvasGrid(0f, 240L) }
+
+    var onCutCanvasBoundsChanged: ((Int, Int) -> Unit)? = null
+    var onCutCanvasAngleSynced: ((Float) -> Unit)? = null
+
+    private val cutCanvasScrimPaint = Paint().apply {
+        color = Color.argb(175, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
+    private val cutCanvasBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+    }
+    private val cutCanvasBorderShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(140, 0, 0, 0)
+        style = Paint.Style.STROKE
+    }
+    private val cutCanvasGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+    }
+    private val cutCanvasHandlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.SQUARE
+    }
+    private val cutCanvasHandleShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(150, 0, 0, 0)
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.SQUARE
+    }
+
+    private fun getCutCanvasBaseWidth(): Float {
+        return if (cutCanvasQuarterTurns % 2 == 0) canvasWidth.toFloat() else canvasHeight.toFloat()
+    }
+
+    private fun getCutCanvasBaseHeight(): Float {
+        return if (cutCanvasQuarterTurns % 2 == 0) canvasHeight.toFloat() else canvasWidth.toFloat()
+    }
+
+    fun getCutCanvasOriginalRatio(): Float {
+        val bw = getCutCanvasBaseWidth()
+        val bh = getCutCanvasBaseHeight()
+        return if (bh > 0f) bw / bh else 1f
+    }
+
+    fun getCutCanvasFineAngle(): Float = cutCanvasFineAngle
+    fun isCutCanvasAspectLocked(): Boolean = cutCanvasAspectLocked
+    fun isCutCanvasMirrorH(): Boolean = cutCanvasMirrorH
+    fun isCutCanvasMirrorV(): Boolean = cutCanvasMirrorV
+
+    fun getCutCanvasOutputSize(): Pair<Int, Int> {
+        val w = cutCanvasCropRect.width().roundToInt().coerceAtLeast(1)
+        val h = cutCanvasCropRect.height().roundToInt().coerceAtLeast(1)
+        return Pair(w, h)
+    }
+
+    fun enterCutCanvasMode() {
+        isCutCanvasMode = true
+        selectLayer(null)
+        cutCanvasQuarterTurns = 0
+        cutCanvasMirrorH = false
+        cutCanvasMirrorV = false
+        cutCanvasFineAngle = 0f
+        cutCanvasAspectLocked = false
+        cutCanvasLockedRatio = if (canvasHeight > 0) canvasWidth.toFloat() / canvasHeight.toFloat() else 1f
+        cutCanvasDragHandle = CutCanvasHandle.NONE
+        cutCanvasGridAlpha = 0f
+        cutCanvasCropRect.set(0f, 0f, canvasWidth.toFloat(), canvasHeight.toFloat())
+        cutCanvasBaseCropRect.set(cutCanvasCropRect)
+        currentMode = Mode.NONE
+        post {
+            centerCutCanvasInViewport()
+            notifyCutCanvasBounds()
+        }
+        invalidate()
+    }
+
+    fun exitCutCanvasMode() {
+        isCutCanvasMode = false
+        cutCanvasDragHandle = CutCanvasHandle.NONE
+        removeCallbacks(hideCutCanvasGridRunnable)
+        cutCanvasGridAnimator?.cancel()
+        cutCanvasGridAlpha = 0f
+        currentMode = Mode.NONE
+        post { centerCanvas() }
+        invalidate()
+    }
+
+    fun centerCutCanvasInViewport() {
+        val bw = getCutCanvasBaseWidth()
+        val bh = getCutCanvasBaseHeight()
+        if (width <= 0 || height <= 0 || bw <= 0f || bh <= 0f) return
+        val padding = 0.86f
+        val scaleX = (width * padding) / bw
+        val scaleY = (height * padding) / bh
+        val scale = min(scaleX, scaleY)
+        val dx = (width - bw * scale) / 2f
+        val dy = (height - bh * scale) / 2f
+        viewMatrix.reset()
+        viewMatrix.postScale(scale, scale)
+        viewMatrix.postTranslate(dx, dy)
+        invalidate()
+    }
+
+    fun setCutCanvasInteracting(interacting: Boolean) {
+        if (!isCutCanvasMode) return
+        removeCallbacks(hideCutCanvasGridRunnable)
+        if (interacting) {
+            animateCutCanvasGrid(1f, 100L)
+        } else {
+            postDelayed(hideCutCanvasGridRunnable, 350L)
+        }
+    }
+
+    private fun animateCutCanvasGrid(target: Float, durationMs: Long) {
+        cutCanvasGridAnimator?.cancel()
+        if (abs(cutCanvasGridAlpha - target) < 0.01f) {
+            cutCanvasGridAlpha = target
+            invalidate()
+            return
+        }
+        cutCanvasGridAnimator = android.animation.ValueAnimator.ofFloat(cutCanvasGridAlpha, target).apply {
+            duration = durationMs
+            addUpdateListener {
+                cutCanvasGridAlpha = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    fun setCutCanvasFineAngle(deg: Float) {
+        if (!isCutCanvasMode) return
+        val clamped = deg.coerceIn(-45f, 45f)
+        if (clamped == cutCanvasFineAngle) return
+        cutCanvasFineAngle = clamped
+        recomputeCropForFineAngle()
+        notifyCutCanvasBounds()
+        invalidate()
+    }
+
+    fun rotateCutCanvas90() {
+        if (!isCutCanvasMode) return
+        val oldBaseH = getCutCanvasBaseHeight()
+        cutCanvasQuarterTurns = (cutCanvasQuarterTurns + 1) % 4
+
+        // Rotate crop rects 90° clockwise into the new base space
+        fun rotateRectCW(r: RectF) {
+            val nl = oldBaseH - r.bottom
+            val nt = r.left
+            val nr = oldBaseH - r.top
+            val nb = r.right
+            r.set(nl, nt, nr, nb)
+        }
+        rotateRectCW(cutCanvasCropRect)
+        rotateRectCW(cutCanvasBaseCropRect)
+
+        if (cutCanvasAspectLocked && cutCanvasLockedRatio > 0f) {
+            cutCanvasLockedRatio = 1f / cutCanvasLockedRatio
+        }
+
+        recomputeCropForFineAngle()
+        centerCutCanvasInViewport()
+        notifyCutCanvasBounds()
+        invalidate()
+    }
+
+    fun toggleCutCanvasMirrorH() {
+        if (!isCutCanvasMode) return
+        val bw = getCutCanvasBaseWidth()
+        cutCanvasMirrorH = !cutCanvasMirrorH
+        cutCanvasCropRect.set(bw - cutCanvasCropRect.right, cutCanvasCropRect.top, bw - cutCanvasCropRect.left, cutCanvasCropRect.bottom)
+        cutCanvasBaseCropRect.set(bw - cutCanvasBaseCropRect.right, cutCanvasBaseCropRect.top, bw - cutCanvasBaseCropRect.left, cutCanvasBaseCropRect.bottom)
+        if (cutCanvasFineAngle != 0f) {
+            cutCanvasFineAngle = -cutCanvasFineAngle
+            onCutCanvasAngleSynced?.invoke(cutCanvasFineAngle)
+        }
+        recomputeCropForFineAngle()
+        notifyCutCanvasBounds()
+        invalidate()
+    }
+
+    fun toggleCutCanvasMirrorV() {
+        if (!isCutCanvasMode) return
+        val bh = getCutCanvasBaseHeight()
+        cutCanvasMirrorV = !cutCanvasMirrorV
+        cutCanvasCropRect.set(cutCanvasCropRect.left, bh - cutCanvasCropRect.bottom, cutCanvasCropRect.right, bh - cutCanvasCropRect.top)
+        cutCanvasBaseCropRect.set(cutCanvasBaseCropRect.left, bh - cutCanvasBaseCropRect.bottom, cutCanvasBaseCropRect.right, bh - cutCanvasBaseCropRect.top)
+        if (cutCanvasFineAngle != 0f) {
+            cutCanvasFineAngle = -cutCanvasFineAngle
+            onCutCanvasAngleSynced?.invoke(cutCanvasFineAngle)
+        }
+        recomputeCropForFineAngle()
+        notifyCutCanvasBounds()
+        invalidate()
+    }
+
+    fun setCutCanvasAspectLocked(locked: Boolean) {
+        if (!isCutCanvasMode) return
+        cutCanvasAspectLocked = locked
+        if (locked && cutCanvasCropRect.height() > 0f) {
+            cutCanvasLockedRatio = cutCanvasCropRect.width() / cutCanvasCropRect.height()
+        }
+    }
+
+    fun setCutCanvasAspectRatio(ratio: Float?, locked: Boolean) {
+        if (!isCutCanvasMode) return
+        cutCanvasAspectLocked = locked
+        if (ratio == null || ratio <= 0f) {
+            return
+        }
+        cutCanvasLockedRatio = ratio
+        val bw = getCutCanvasBaseWidth()
+        val bh = getCutCanvasBaseHeight()
+        val rad = Math.toRadians(cutCanvasFineAngle.toDouble())
+        val cosA = abs(kotlin.math.cos(rad)).toFloat()
+        val sinA = abs(kotlin.math.sin(rad)).toFloat()
+
+        // Largest rectangle of aspect ratio `ratio` that fits inside the rotated image
+        val rxUnit = ratio * cosA + 1f * sinA
+        val ryUnit = ratio * sinA + 1f * cosA
+        val maxHalfH = minOf(
+            if (rxUnit > 0f) (bw * 0.5f) / rxUnit else bh * 0.5f,
+            if (ryUnit > 0f) (bh * 0.5f) / ryUnit else bh * 0.5f
+        )
+        val halfW = maxHalfH * ratio
+        val halfH = maxHalfH
+        val cx = bw * 0.5f
+        val cy = bh * 0.5f
+        cutCanvasCropRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+        cutCanvasBaseCropRect.set(cutCanvasCropRect)
+        notifyCutCanvasBounds()
+        invalidate()
+    }
+
+    private fun notifyCutCanvasBounds() {
+        val (w, h) = getCutCanvasOutputSize()
+        onCutCanvasBoundsChanged?.invoke(w, h)
+    }
+
+    /**
+     * Recomputes cutCanvasCropRect from cutCanvasBaseCropRect for the current fineAngle,
+     * seamlessly shrinking when hitting the rotated image boundary and expanding back
+     * as the angle returns toward 0°.
+     */
+    private fun recomputeCropForFineAngle() {
+        val bw = getCutCanvasBaseWidth()
+        val bh = getCutCanvasBaseHeight()
+        if (bw <= 0f || bh <= 0f) return
+
+        val hw = (cutCanvasBaseCropRect.width() * 0.5f).coerceAtLeast(1f)
+        val hh = (cutCanvasBaseCropRect.height() * 0.5f).coerceAtLeast(1f)
+        val cx = cutCanvasBaseCropRect.centerX()
+        val cy = cutCanvasBaseCropRect.centerY()
+
+        val rad = Math.toRadians(cutCanvasFineAngle.toDouble())
+        val cosT = kotlin.math.cos(rad).toFloat()
+        val sinT = kotlin.math.sin(rad).toFloat()
+        val absCos = abs(cosT)
+        val absSin = abs(sinT)
+
+        val rx = hw * absCos + hh * absSin
+        val ry = hw * absSin + hh * absCos
+
+        val maxScaleW = if (rx > 0f) (bw * 0.5f) / rx else 1f
+        val maxScaleH = if (ry > 0f) (bh * 0.5f) / ry else 1f
+        val fitScale = minOf(1f, maxScaleW, maxScaleH)
+
+        val hwEff = hw * fitScale
+        val hhEff = hh * fitScale
+        val rxEff = rx * fitScale
+        val ryEff = ry * fitScale
+
+        val imgCx = bw * 0.5f
+        val imgCy = bh * 0.5f
+        val dx = cx - imgCx
+        val dy = cy - imgCy
+
+        // Rotate center by -theta into unrotated image space
+        val icx = (imgCx + dx * cosT + dy * sinT).coerceIn(rxEff, bw - rxEff)
+        val icy = (imgCy - dx * sinT + dy * cosT).coerceIn(ryEff, bh - ryEff)
+
+        // Rotate clamped center back by +theta into upright crop space
+        val cdx = icx - imgCx
+        val cdy = icy - imgCy
+        val cxEff = imgCx + cdx * cosT - cdy * sinT
+        val cyEff = imgCy + cdx * sinT + cdy * cosT
+
+        cutCanvasCropRect.set(cxEff - hwEff, cyEff - hhEff, cxEff + hwEff, cyEff + hhEff)
+    }
+
+    private fun isRectInsideRotatedImage(r: RectF): Boolean {
+        val bw = getCutCanvasBaseWidth()
+        val bh = getCutCanvasBaseHeight()
+        if (r.width() <= 0f || r.height() <= 0f) return false
+        val hw = r.width() * 0.5f
+        val hh = r.height() * 0.5f
+        val rad = Math.toRadians(cutCanvasFineAngle.toDouble())
+        val cosT = kotlin.math.cos(rad).toFloat()
+        val sinT = kotlin.math.sin(rad).toFloat()
+        val absCos = abs(cosT)
+        val absSin = abs(sinT)
+
+        val rx = hw * absCos + hh * absSin
+        val ry = hw * absSin + hh * absCos
+        if (rx > bw * 0.5f + 0.01f || ry > bh * 0.5f + 0.01f) return false
+
+        val imgCx = bw * 0.5f
+        val imgCy = bh * 0.5f
+        val dx = r.centerX() - imgCx
+        val dy = r.centerY() - imgCy
+        val icx = imgCx + dx * cosT + dy * sinT
+        val icy = imgCy - dx * sinT + dy * cosT
+
+        return icx >= rx - 0.01f && icx <= bw - rx + 0.01f &&
+               icy >= ry - 0.01f && icy <= bh - ry + 0.01f
+    }
+
+    private fun clampMovingRectToRotatedImage(r: RectF) {
+        val bw = getCutCanvasBaseWidth()
+        val bh = getCutCanvasBaseHeight()
+        val hw = r.width() * 0.5f
+        val hh = r.height() * 0.5f
+        val rad = Math.toRadians(cutCanvasFineAngle.toDouble())
+        val cosT = kotlin.math.cos(rad).toFloat()
+        val sinT = kotlin.math.sin(rad).toFloat()
+        val rx = hw * abs(cosT) + hh * abs(sinT)
+        val ry = hw * abs(sinT) + hh * abs(cosT)
+
+        val imgCx = bw * 0.5f
+        val imgCy = bh * 0.5f
+        val dx = r.centerX() - imgCx
+        val dy = r.centerY() - imgCy
+        val icx = (imgCx + dx * cosT + dy * sinT).coerceIn(rx.coerceAtMost(bw * 0.5f), (bw - rx).coerceAtLeast(bw * 0.5f))
+        val icy = (imgCy - dx * sinT + dy * cosT).coerceIn(ry.coerceAtMost(bh * 0.5f), (bh - ry).coerceAtLeast(bh * 0.5f))
+
+        val cdx = icx - imgCx
+        val cdy = icy - imgCy
+        val cxEff = imgCx + cdx * cosT - cdy * sinT
+        val cyEff = imgCy + cdx * sinT + cdy * cosT
+        r.set(cxEff - hw, cyEff - hh, cxEff + hw, cyEff + hh)
+    }
+
+    private fun binarySearchValidRect(validPrev: RectF, target: RectF): RectF {
+        if (isRectInsideRotatedImage(target)) return target
+        var lo = 0f
+        var hi = 1f
+        val test = RectF()
+        for (i in 0 until 14) {
+            val mid = (lo + hi) * 0.5f
+            test.set(
+                validPrev.left + (target.left - validPrev.left) * mid,
+                validPrev.top + (target.top - validPrev.top) * mid,
+                validPrev.right + (target.right - validPrev.right) * mid,
+                validPrev.bottom + (target.bottom - validPrev.bottom) * mid
+            )
+            if (isRectInsideRotatedImage(test)) {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return RectF(
+            validPrev.left + (target.left - validPrev.left) * lo,
+            validPrev.top + (target.top - validPrev.top) * lo,
+            validPrev.right + (target.right - validPrev.right) * lo,
+            validPrev.bottom + (target.bottom - validPrev.bottom) * lo
+        )
+    }
+
+    private fun handleCutCanvasTouch(event: MotionEvent, cx: Float, cy: Float, pointerCount: Int): Boolean {
+        if (pointerCount >= 2 || currentMode == Mode.PAN_ZOOM) {
+            cutCanvasDragHandle = CutCanvasHandle.NONE
+            currentMode = Mode.PAN_ZOOM
+            scaleDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                currentMode = Mode.NONE
+                setCutCanvasInteracting(false)
+                invalidate()
+            }
+            return true
+        }
+
+        val viewScale = getCurrentViewScale().coerceAtLeast(0.01f)
+        val cornerHitRadius = (34f * resources.displayMetrics.density) / viewScale
+        val edgeHitBand = (26f * resources.displayMetrics.density) / viewScale
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cutCanvasDragStartX = cx
+                cutCanvasDragStartY = cy
+                cutCanvasDragStartRect.set(cutCanvasCropRect)
+
+                val r = cutCanvasCropRect
+                cutCanvasDragHandle = when {
+                    getDistance(cx, cy, r.left, r.top) <= cornerHitRadius -> CutCanvasHandle.TL
+                    getDistance(cx, cy, r.right, r.top) <= cornerHitRadius -> CutCanvasHandle.TR
+                    getDistance(cx, cy, r.right, r.bottom) <= cornerHitRadius -> CutCanvasHandle.BR
+                    getDistance(cx, cy, r.left, r.bottom) <= cornerHitRadius -> CutCanvasHandle.BL
+                    abs(cx - r.left) <= edgeHitBand && cy in (r.top - edgeHitBand)..(r.bottom + edgeHitBand) -> CutCanvasHandle.LEFT
+                    abs(cx - r.right) <= edgeHitBand && cy in (r.top - edgeHitBand)..(r.bottom + edgeHitBand) -> CutCanvasHandle.RIGHT
+                    abs(cy - r.top) <= edgeHitBand && cx in (r.left - edgeHitBand)..(r.right + edgeHitBand) -> CutCanvasHandle.TOP
+                    abs(cy - r.bottom) <= edgeHitBand && cx in (r.left - edgeHitBand)..(r.right + edgeHitBand) -> CutCanvasHandle.BOTTOM
+                    r.contains(cx, cy) -> CutCanvasHandle.MOVE
+                    else -> CutCanvasHandle.NONE
+                }
+
+                if (cutCanvasDragHandle != CutCanvasHandle.NONE) {
+                    setCutCanvasInteracting(true)
+                } else {
+                    // Single-finger drag outside crop box pans the viewport smoothly
+                    currentMode = Mode.PAN_ZOOM
+                    gestureDetector.onTouchEvent(event)
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (cutCanvasDragHandle == CutCanvasHandle.NONE) {
+                    return true
+                }
+                val dx = cx - cutCanvasDragStartX
+                val dy = cy - cutCanvasDragStartY
+                val bw = getCutCanvasBaseWidth()
+                val bh = getCutCanvasBaseHeight()
+                val minDim = minOf(32f, bw * 0.1f, bh * 0.1f).coerceAtLeast(8f)
+
+                if (cutCanvasDragHandle == CutCanvasHandle.MOVE) {
+                    val moved = RectF(
+                        cutCanvasDragStartRect.left + dx,
+                        cutCanvasDragStartRect.top + dy,
+                        cutCanvasDragStartRect.right + dx,
+                        cutCanvasDragStartRect.bottom + dy
+                    )
+                    clampMovingRectToRotatedImage(moved)
+                    cutCanvasCropRect.set(moved)
+                    cutCanvasBaseCropRect.set(moved)
+                    notifyCutCanvasBounds()
+                    invalidate()
+                    return true
+                }
+
+                val prevValid = RectF(cutCanvasCropRect)
+                val start = cutCanvasDragStartRect
+                val candidate = RectF(start)
+
+                val locked = cutCanvasAspectLocked && cutCanvasLockedRatio > 0f
+                val ratio = cutCanvasLockedRatio
+
+                when (cutCanvasDragHandle) {
+                    CutCanvasHandle.TL -> {
+                        val ax = start.right
+                        val ay = start.bottom
+                        var w = (ax - (start.left + dx)).coerceAtLeast(minDim)
+                        var h = (ay - (start.top + dy)).coerceAtLeast(minDim)
+                        if (locked) {
+                            val projW = ((w + h * ratio) * 0.5f).coerceAtLeast(minDim)
+                            val projH = (projW / ratio).coerceAtLeast(minDim)
+                            w = projH * ratio
+                            h = projH
+                        }
+                        candidate.set(ax - w, ay - h, ax, ay)
+                    }
+                    CutCanvasHandle.TR -> {
+                        val ax = start.left
+                        val ay = start.bottom
+                        var w = ((start.right + dx) - ax).coerceAtLeast(minDim)
+                        var h = (ay - (start.top + dy)).coerceAtLeast(minDim)
+                        if (locked) {
+                            val projW = ((w + h * ratio) * 0.5f).coerceAtLeast(minDim)
+                            val projH = (projW / ratio).coerceAtLeast(minDim)
+                            w = projH * ratio
+                            h = projH
+                        }
+                        candidate.set(ax, ay - h, ax + w, ay)
+                    }
+                    CutCanvasHandle.BR -> {
+                        val ax = start.left
+                        val ay = start.top
+                        var w = ((start.right + dx) - ax).coerceAtLeast(minDim)
+                        var h = ((start.bottom + dy) - ay).coerceAtLeast(minDim)
+                        if (locked) {
+                            val projW = ((w + h * ratio) * 0.5f).coerceAtLeast(minDim)
+                            val projH = (projW / ratio).coerceAtLeast(minDim)
+                            w = projH * ratio
+                            h = projH
+                        }
+                        candidate.set(ax, ay, ax + w, ay + h)
+                    }
+                    CutCanvasHandle.BL -> {
+                        val ax = start.right
+                        val ay = start.top
+                        var w = (ax - (start.left + dx)).coerceAtLeast(minDim)
+                        var h = ((start.bottom + dy) - ay).coerceAtLeast(minDim)
+                        if (locked) {
+                            val projW = ((w + h * ratio) * 0.5f).coerceAtLeast(minDim)
+                            val projH = (projW / ratio).coerceAtLeast(minDim)
+                            w = projH * ratio
+                            h = projH
+                        }
+                        candidate.set(ax - w, ay, ax, ay + h)
+                    }
+                    CutCanvasHandle.LEFT -> {
+                        val w = (start.right - (start.left + dx)).coerceAtLeast(minDim)
+                        if (locked) {
+                            val h = (w / ratio).coerceAtLeast(minDim)
+                            val effW = h * ratio
+                            val midY = start.centerY()
+                            candidate.set(start.right - effW, midY - h * 0.5f, start.right, midY + h * 0.5f)
+                        } else {
+                            candidate.set(start.right - w, start.top, start.right, start.bottom)
+                        }
+                    }
+                    CutCanvasHandle.RIGHT -> {
+                        val w = ((start.right + dx) - start.left).coerceAtLeast(minDim)
+                        if (locked) {
+                            val h = (w / ratio).coerceAtLeast(minDim)
+                            val effW = h * ratio
+                            val midY = start.centerY()
+                            candidate.set(start.left, midY - h * 0.5f, start.left + effW, midY + h * 0.5f)
+                        } else {
+                            candidate.set(start.left, start.top, start.left + w, start.bottom)
+                        }
+                    }
+                    CutCanvasHandle.TOP -> {
+                        val h = (start.bottom - (start.top + dy)).coerceAtLeast(minDim)
+                        if (locked) {
+                            val w = (h * ratio).coerceAtLeast(minDim)
+                            val effH = w / ratio
+                            val midX = start.centerX()
+                            candidate.set(midX - w * 0.5f, start.bottom - effH, midX + w * 0.5f, start.bottom)
+                        } else {
+                            candidate.set(start.left, start.bottom - h, start.right, start.bottom)
+                        }
+                    }
+                    CutCanvasHandle.BOTTOM -> {
+                        val h = ((start.bottom + dy) - start.top).coerceAtLeast(minDim)
+                        if (locked) {
+                            val w = (h * ratio).coerceAtLeast(minDim)
+                            val effH = w / ratio
+                            val midX = start.centerX()
+                            candidate.set(midX - w * 0.5f, start.top, midX + w * 0.5f, start.top + effH)
+                        } else {
+                            candidate.set(start.left, start.top, start.right, start.top + h)
+                        }
+                    }
+                    else -> {}
+                }
+
+                val resolved = if (isRectInsideRotatedImage(candidate)) {
+                    candidate
+                } else if (!locked && cutCanvasDragHandle in setOf(CutCanvasHandle.TL, CutCanvasHandle.TR, CutCanvasHandle.BR, CutCanvasHandle.BL)) {
+                    // Allow sliding smoothly along one axis when the other hits the rotated boundary
+                    val tryYOnly = RectF(prevValid.left, candidate.top, prevValid.right, candidate.bottom)
+                    val tryXOnly = RectF(candidate.left, prevValid.top, candidate.right, prevValid.bottom)
+                    when {
+                        isRectInsideRotatedImage(tryYOnly) -> binarySearchValidRect(tryYOnly, candidate)
+                        isRectInsideRotatedImage(tryXOnly) -> binarySearchValidRect(tryXOnly, candidate)
+                        else -> binarySearchValidRect(prevValid, candidate)
+                    }
+                } else {
+                    binarySearchValidRect(prevValid, candidate)
+                }
+
+                cutCanvasCropRect.set(resolved)
+                cutCanvasBaseCropRect.set(resolved)
+                notifyCutCanvasBounds()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                cutCanvasDragHandle = CutCanvasHandle.NONE
+                setCutCanvasInteracting(false)
+                invalidate()
+                return true
+            }
+        }
+        return true
+    }
+
+    /**
+     * Draws the Cut Canvas overlay (dimmed scrim, crop border, L-handles, edge bars,
+     * and adaptive 3x3 / 6x6 / 9x9 grid that fades out when idle) in screen space.
+     */
+    private fun drawCutCanvasOverlayScreenSpace(canvas: Canvas) {
+        val screenRect = RectF(cutCanvasCropRect)
+        viewMatrix.mapRect(screenRect)
+
+        val vw = width.toFloat()
+        val vh = height.toFloat()
+        val d = resources.displayMetrics.density
+
+        // 1. Dark dimmed scrim outside the crop box
+        canvas.drawRect(0f, 0f, vw, screenRect.top.coerceAtLeast(0f), cutCanvasScrimPaint)
+        canvas.drawRect(0f, screenRect.bottom.coerceAtMost(vh), vw, vh, cutCanvasScrimPaint)
+        canvas.drawRect(0f, screenRect.top.coerceAtLeast(0f), screenRect.left.coerceAtLeast(0f), screenRect.bottom.coerceAtMost(vh), cutCanvasScrimPaint)
+        canvas.drawRect(screenRect.right.coerceAtMost(vw), screenRect.top.coerceAtLeast(0f), vw, screenRect.bottom.coerceAtMost(vh), cutCanvasScrimPaint)
+
+        // 2. Adaptive Grid (3x3 base, multiplies to 6x6 or 9x9 on large canvases; fades out when idle)
+        if (cutCanvasGridAlpha > 0.01f) {
+            val cropW = cutCanvasCropRect.width()
+            val cropH = cutCanvasCropRect.height()
+            val cols = when {
+                cropW >= 4000f -> 9
+                cropW >= 2000f -> 6
+                else -> 3
+            }
+            val rows = when {
+                cropH >= 4000f -> 9
+                cropH >= 2000f -> 6
+                else -> 3
+            }
+            cutCanvasGridPaint.strokeWidth = 1f * d
+            cutCanvasGridPaint.alpha = (cutCanvasGridAlpha * 165f).roundToInt().coerceIn(0, 255)
+
+            for (c in 1 until cols) {
+                val x = screenRect.left + screenRect.width() * (c.toFloat() / cols)
+                canvas.drawLine(x, screenRect.top, x, screenRect.bottom, cutCanvasGridPaint)
+            }
+            for (r in 1 until rows) {
+                val y = screenRect.top + screenRect.height() * (r.toFloat() / rows)
+                canvas.drawLine(screenRect.left, y, screenRect.right, y, cutCanvasGridPaint)
+            }
+        }
+
+        // 3. Crop border (shadow + crisp white line)
+        cutCanvasBorderShadowPaint.strokeWidth = 3f * d
+        canvas.drawRect(screenRect, cutCanvasBorderShadowPaint)
+        cutCanvasBorderPaint.strokeWidth = 1.5f * d
+        canvas.drawRect(screenRect, cutCanvasBorderPaint)
+
+        // 4. Corner L-brackets & edge midpoint bars
+        val cornerLen = minOf(22f * d, screenRect.width() * 0.28f, screenRect.height() * 0.28f).coerceAtLeast(6f * d)
+        val edgeBarHalf = minOf(14f * d, screenRect.width() * 0.16f, screenRect.height() * 0.16f).coerceAtLeast(4f * d)
+
+        fun drawHandlesWithPaint(p: Paint) {
+            val l = screenRect.left
+            val t = screenRect.top
+            val r = screenRect.right
+            val b = screenRect.bottom
+            val mx = screenRect.centerX()
+            val my = screenRect.centerY()
+
+            // TL
+            canvas.drawLine(l, t, l + cornerLen, t, p)
+            canvas.drawLine(l, t, l, t + cornerLen, p)
+            // TR
+            canvas.drawLine(r, t, r - cornerLen, t, p)
+            canvas.drawLine(r, t, r, t + cornerLen, p)
+            // BR
+            canvas.drawLine(r, b, r - cornerLen, b, p)
+            canvas.drawLine(r, b, r, b - cornerLen, p)
+            // BL
+            canvas.drawLine(l, b, l + cornerLen, b, p)
+            canvas.drawLine(l, b, l, b - cornerLen, p)
+
+            // Edge midpoint handles
+            canvas.drawLine(mx - edgeBarHalf, t, mx + edgeBarHalf, t, p)
+            canvas.drawLine(mx - edgeBarHalf, b, mx + edgeBarHalf, b, p)
+            canvas.drawLine(l, my - edgeBarHalf, l, my + edgeBarHalf, p)
+            canvas.drawLine(r, my - edgeBarHalf, r, my + edgeBarHalf, p)
+        }
+
+        cutCanvasHandleShadowPaint.strokeWidth = 5.5f * d
+        drawHandlesWithPaint(cutCanvasHandleShadowPaint)
+        cutCanvasHandlePaint.strokeWidth = 3.2f * d
+        drawHandlesWithPaint(cutCanvasHandlePaint)
+    }
+
+    /**
+     * Renders the cropped, rotated, and mirrored background image into a new Bitmap.
+     * Safe to run on a background thread (reads tiles & immutable cut parameters).
+     */
+    fun createCutCanvasBackgroundBitmap(): Triple<android.graphics.Bitmap?, Int, Int> {
+        val outW = cutCanvasCropRect.width().roundToInt().coerceAtLeast(1)
+        val outH = cutCanvasCropRect.height().roundToInt().coerceAtLeast(1)
+        if (backgroundTiles.isEmpty()) {
+            return Triple(null, outW, outH)
+        }
+
+        val srcW = canvasWidth.toFloat()
+        val srcH = canvasHeight.toFloat()
+        val baseW = getCutCanvasBaseWidth()
+        val baseH = getCutCanvasBaseHeight()
+        val cropLeft = cutCanvasCropRect.left
+        val cropTop = cutCanvasCropRect.top
+        val fineAngle = cutCanvasFineAngle
+        val mirrorH = cutCanvasMirrorH
+        val mirrorV = cutCanvasMirrorV
+        val quarterTurns = cutCanvasQuarterTurns
+        val tilesSnapshot = backgroundTiles.toList()
+
+        val bitmap = try {
+            android.graphics.Bitmap.createBitmap(outW, outH, android.graphics.Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            System.gc()
+            try {
+                android.graphics.Bitmap.createBitmap(outW, outH, android.graphics.Bitmap.Config.RGB_565)
+            } catch (_: OutOfMemoryError) {
+                return Triple(null, outW, outH)
+            }
+        }
+
+        val c = Canvas(bitmap)
+        val bgPaint = Paint().apply {
+            color = canvasColor
+            style = Paint.Style.FILL
+        }
+        c.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), bgPaint)
+
+        c.save()
+        c.translate(-cropLeft, -cropTop)
+        c.translate(baseW * 0.5f, baseH * 0.5f)
+        c.rotate(fineAngle)
+        c.scale(if (mirrorH) -1f else 1f, if (mirrorV) -1f else 1f)
+        c.rotate(quarterTurns * 90f)
+        c.translate(-srcW * 0.5f, -srcH * 0.5f)
+
+        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        for (tile in tilesSnapshot) {
+            if (!tile.bitmap.isRecycled) {
+                c.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, drawPaint)
+            }
+        }
+        c.restore()
+
+        return Triple(bitmap, outW, outH)
+    }
+
+    /**
+     * Commits the Cut Canvas result on the main thread: updates background tiles,
+     * canvasWidth/canvasHeight, backgroundRect, and transforms existing layers to stay aligned.
+     */
+    fun commitCutCanvas(croppedBitmap: android.graphics.Bitmap?, outW: Int, outH: Int) {
+        val srcW = canvasWidth.toFloat()
+        val srcH = canvasHeight.toFloat()
+        val baseW = getCutCanvasBaseWidth()
+        val baseH = getCutCanvasBaseHeight()
+
+        // Transform existing layers so they remain aligned with the cropped/rotated/mirrored canvas
+        if (layers.isNotEmpty()) {
+            com.astral.typer.utils.UndoManager.saveState(layers)
+            val m = Matrix()
+            m.postTranslate(-srcW * 0.5f, -srcH * 0.5f)
+            m.postRotate(cutCanvasQuarterTurns * 90f)
+            m.postScale(if (cutCanvasMirrorH) -1f else 1f, if (cutCanvasMirrorV) -1f else 1f)
+            m.postRotate(cutCanvasFineAngle)
+            m.postTranslate(baseW * 0.5f - cutCanvasCropRect.left, baseH * 0.5f - cutCanvasCropRect.top)
+
+            val totalRotation = cutCanvasQuarterTurns * 90f + cutCanvasFineAngle
+            val pt = FloatArray(2)
+            for (layer in layers) {
+                pt[0] = layer.x
+                pt[1] = layer.y
+                m.mapPoints(pt)
+                layer.x = pt[0]
+                layer.y = pt[1]
+                layer.rotation += totalRotation
+                if (cutCanvasMirrorH) layer.scaleX *= -1f
+                if (cutCanvasMirrorV) layer.scaleY *= -1f
+            }
+        }
+
+        if (croppedBitmap != null) {
+            setBackgroundImage(croppedBitmap, resizeCanvas = true)
+            croppedBitmap.recycle()
+        } else {
+            canvasWidth = outW
+            canvasHeight = outH
+            backgroundRect.set(0f, 0f, outW.toFloat(), outH.toFloat())
+            isBackgroundModified = true
+        }
+
+        exitCutCanvasMode()
+    }
+
     fun getViewportCenter(): FloatArray {
         val inverse = Matrix()
         viewMatrix.invert(inverse)
@@ -2854,6 +3656,66 @@ class AstralCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * Scales the current background tiles directly into a new bitmap of size [newWidth] x [newHeight].
+     * Returns null if there are no background tiles (solid/transparent canvas) or on OOM.
+     * Safe to run on a background thread.
+     */
+    fun createResizedBackgroundBitmap(newWidth: Int, newHeight: Int): android.graphics.Bitmap? {
+        if (backgroundTiles.isEmpty() || newWidth <= 0 || newHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0) {
+            return null
+        }
+        val oldW = canvasWidth.toFloat()
+        val oldH = canvasHeight.toFloat()
+        val tilesSnapshot = backgroundTiles.toList()
+
+        val bitmap = try {
+            android.graphics.Bitmap.createBitmap(newWidth, newHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            System.gc()
+            try {
+                android.graphics.Bitmap.createBitmap(newWidth, newHeight, android.graphics.Bitmap.Config.RGB_565)
+            } catch (_: OutOfMemoryError) {
+                return null
+            }
+        }
+
+        val c = Canvas(bitmap)
+        val bgPaint = Paint().apply {
+            color = canvasColor
+            style = Paint.Style.FILL
+        }
+        c.drawRect(0f, 0f, newWidth.toFloat(), newHeight.toFloat(), bgPaint)
+
+        c.save()
+        c.scale(newWidth.toFloat() / oldW, newHeight.toFloat() / oldH)
+        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        for (tile in tilesSnapshot) {
+            if (!tile.bitmap.isRecycled) {
+                c.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, drawPaint)
+            }
+        }
+        c.restore()
+        return bitmap
+    }
+
+    /**
+     * Applies a canvas resize on the main thread, updating both background tiles and canvas dimensions.
+     */
+    fun applyResizedCanvas(resizedBitmap: android.graphics.Bitmap?, newWidth: Int, newHeight: Int) {
+        if (resizedBitmap != null) {
+            setBackgroundImage(resizedBitmap, resizeCanvas = true)
+            resizedBitmap.recycle()
+        } else {
+            canvasWidth = newWidth
+            canvasHeight = newHeight
+            backgroundRect.set(0f, 0f, newWidth.toFloat(), newHeight.toFloat())
+            isBackgroundModified = true
+            post { centerCanvas() }
+            invalidate()
+        }
+    }
+
     private fun renderToBitmapHardware(scale: Float = 1f): android.graphics.Bitmap? {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return null
         val limit = com.astral.typer.utils.ProjectManager.getMaxTextureSize()
@@ -3275,6 +4137,43 @@ class AstralCanvasView @JvmOverloads constructor(
 
         canvas.save()
         canvas.concat(viewMatrix)
+
+        if (isCutCanvasMode) {
+            val baseW = getCutCanvasBaseWidth()
+            val baseH = getCutCanvasBaseHeight()
+            val currentViewScale = getCurrentViewScale()
+
+            canvas.save()
+            canvas.translate(baseW * 0.5f, baseH * 0.5f)
+            canvas.rotate(cutCanvasFineAngle)
+            canvas.scale(if (cutCanvasMirrorH) -1f else 1f, if (cutCanvasMirrorV) -1f else 1f)
+            canvas.rotate(cutCanvasQuarterTurns * 90f)
+            canvas.translate(-canvasWidth * 0.5f, -canvasHeight * 0.5f)
+
+            paint.color = canvasColor
+            paint.style = Paint.Style.FILL
+            canvas.drawRect(backgroundRect, paint)
+
+            if (backgroundTiles.isNotEmpty()) {
+                val ov = backgroundOverviewBitmap
+                if (ov != null && !ov.isRecycled && currentViewScale <= backgroundOverviewScale * 1.25f) {
+                    canvas.drawBitmap(ov, null, backgroundRect, filteredBitmapDrawPaint)
+                } else {
+                    for (tile in backgroundTiles) {
+                        if (!tile.bitmap.isRecycled) {
+                            canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, filteredBitmapDrawPaint)
+                        }
+                    }
+                }
+            }
+
+            drawScene(canvas, backgroundRect, currentViewScale)
+            canvas.restore()
+            canvas.restore()
+
+            drawCutCanvasOverlayScreenSpace(canvas)
+            return
+        }
 
         // Draw Canvas Background
         paint.color = canvasColor
@@ -4102,6 +5001,9 @@ class AstralCanvasView @JvmOverloads constructor(
                     }
                 }
             }
+            if (isCutCanvasMode) {
+                cutCanvasDragHandle = CutCanvasHandle.NONE
+            }
             if (currentMode != Mode.EYEDROPPER) {
                 currentMode = Mode.PAN_ZOOM
             }
@@ -4119,6 +5021,10 @@ class AstralCanvasView @JvmOverloads constructor(
         invertedMatrix.mapPoints(touchPoint)
         val cx = touchPoint[0]
         val cy = touchPoint[1]
+
+        if (isCutCanvasMode) {
+            return handleCutCanvasTouch(event, cx, cy, pointerCount)
+        }
 
         val brushLayer = selectedLayer as? com.astral.typer.models.BrushLayer
         if (brushLayer != null && !isEraseLayerMode && currentMode != Mode.EYEDROPPER && !isInpaintMode && !isGradationMode && !isTyperActive) {
