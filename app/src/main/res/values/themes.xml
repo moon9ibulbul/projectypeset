@@ -33,11 +33,84 @@
         <item name="appImportBtnColor">@color/primary_accent</item>
         <item name="appImportBtnTextColor">@color/black</item>
 
+        <!-- Dynamic Surface, Text, Dialog & Popup Attributes -->
+        <item name="colorSurface">?attr/appSurfaceColor</item>
+        <item name="colorOnSurface">?attr/appTextColorPrimary</item>
+        <item name="android:colorBackground">?attr/appBackgroundColor</item>
+        <item name="colorOnBackground">?attr/appTextColorPrimary</item>
+        <item name="android:textColorPrimary">?attr/appTextColorPrimary</item>
+        <item name="android:textColorSecondary">?attr/appTextColorSecondary</item>
+        <item name="android:textColorHint">?attr/appTextColorSecondary</item>
+        <item name="android:editTextColor">?attr/appTextColorPrimary</item>
+        <item name="android:textColorAlertDialogListItem">?attr/appTextColorPrimary</item>
+        <item name="textColorAlertDialogListItem">?attr/appTextColorPrimary</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.AstralTyper.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.AstralTyper.AlertDialog</item>
+        <item name="android:alertDialogTheme">@style/ThemeOverlay.AstralTyper.PlatformAlertDialog</item>
+        <item name="popupMenuStyle">@style/Widget.AstralTyper.AppCompat.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Widget.AstralTyper.PopupMenu</item>
+        <item name="textAppearanceLargePopupMenu">@style/TextAppearance.AstralTyper.PopupMenu</item>
+        <item name="textAppearanceSmallPopupMenu">@style/TextAppearance.AstralTyper.PopupMenu</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/TextAppearance.AstralTyper.PopupMenu</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/TextAppearance.AstralTyper.PopupMenu</item>
+
         <!-- Dynamic ActionMode Bar -->
         <item name="windowActionModeOverlay">true</item>
         <item name="actionModeBackground">?attr/appSurfaceColor</item>
         <item name="actionModeStyle">@style/Widget.AstralTyper.ActionMode</item>
         <item name="colorControlNormal">?attr/appIconTint</item>
+    </style>
+
+    <style name="ThemeOverlay.AstralTyper.AlertDialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_alert_dialog_dynamic</item>
+        <item name="colorSurface">?attr/appSurfaceColor</item>
+        <item name="colorOnSurface">?attr/appTextColorPrimary</item>
+        <item name="android:colorBackground">?attr/appSurfaceColor</item>
+        <item name="android:textColorPrimary">?attr/appTextColorPrimary</item>
+        <item name="android:textColorSecondary">?attr/appTextColorSecondary</item>
+        <item name="android:textColorHint">?attr/appTextColorSecondary</item>
+        <item name="android:editTextColor">?attr/appTextColorPrimary</item>
+        <item name="textColorAlertDialogListItem">?attr/appTextColorPrimary</item>
+        <item name="android:textColorAlertDialogListItem">?attr/appTextColorPrimary</item>
+        <item name="colorControlNormal">?attr/appIconTint</item>
+        <item name="colorControlActivated">?attr/appTextColorPrimary</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.AstralTyper.Dialog.Button</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.AstralTyper.Dialog.Button</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.AstralTyper.Dialog.Button</item>
+    </style>
+
+    <style name="Widget.AstralTyper.Dialog.Button" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">?attr/appTextColorPrimary</item>
+    </style>
+
+    <style name="ThemeOverlay.AstralTyper.PlatformAlertDialog" parent="android:ThemeOverlay.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_alert_dialog_dynamic</item>
+        <item name="android:colorBackground">?attr/appSurfaceColor</item>
+        <item name="android:colorAccent">?attr/appTextColorPrimary</item>
+        <item name="android:textColorPrimary">?attr/appTextColorPrimary</item>
+        <item name="android:textColorSecondary">?attr/appTextColorSecondary</item>
+        <item name="android:textColorHint">?attr/appTextColorSecondary</item>
+        <item name="android:editTextColor">?attr/appTextColorPrimary</item>
+        <item name="android:textColorAlertDialogListItem">?attr/appTextColorPrimary</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.AstralTyper.PlatformDialog.Button</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/Widget.AstralTyper.PlatformDialog.Button</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/Widget.AstralTyper.PlatformDialog.Button</item>
+    </style>
+
+    <style name="Widget.AstralTyper.PlatformDialog.Button" parent="android:Widget.Material.Button.Borderless.Colored">
+        <item name="android:textColor">?attr/appTextColorPrimary</item>
+    </style>
+
+    <style name="Widget.AstralTyper.PopupMenu" parent="android:Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup_menu_dynamic</item>
+    </style>
+
+    <style name="Widget.AstralTyper.AppCompat.PopupMenu" parent="Widget.AppCompat.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup_menu_dynamic</item>
+    </style>
+
+    <style name="TextAppearance.AstralTyper.PopupMenu" parent="TextAppearance.AppCompat.Widget.PopupMenu.Large">
+        <item name="android:textColor">?attr/appTextColorPrimary</item>
     </style>
 
     <style name="Widget.AstralTyper.ActionMode" parent="Widget.AppCompat.ActionMode">
