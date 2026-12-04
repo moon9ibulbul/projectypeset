@@ -375,6 +375,14 @@ class EditorActivity : AppCompatActivity() {
         // Handle Back Press
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (canvasView.isCutCanvasMode) {
+                    if (binding.cutCanvasControls.cutCanvasAspectPanel.visibility == View.VISIBLE) {
+                        hideCutCanvasAspectPanel()
+                    } else {
+                        exitCutCanvasMode()
+                    }
+                    return
+                }
                 android.app.AlertDialog.Builder(this@EditorActivity)
                     .setTitle("Confirmation")
                     .setMessage("Do you want to go back to main menu?")
@@ -5092,6 +5100,475 @@ class EditorActivity : AppCompatActivity() {
         showPropertiesMenu()
     }
 
+    // ==================== RESIZE CANVAS ====================
+
+    private fun showResizeCanvasDialog() {
+        binding.saveSidebar.root.visibility = View.GONE
+
+        val currentW = canvasView.canvasWidth.coerceAtLeast(1)
+        val currentH = canvasView.canvasHeight.coerceAtLeast(1)
+        val aspectRatio = currentW.toDouble() / currentH.toDouble()
+
+        val dialogView = layoutInflater.inflate(R.layout.dialog_resize_canvas, null)
+        val tvCurrentSize = dialogView.findViewById<TextView>(R.id.tvResizeCurrentSize)
+        val etWidth = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etResizeWidth)
+        val etHeight = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etResizeHeight)
+        val cbKeepRatio = dialogView.findViewById<android.widget.CheckBox>(R.id.cbKeepRatio)
+        val btnCancel = dialogView.findViewById<android.widget.Button>(R.id.btnResizeCancel)
+        val btnApply = dialogView.findViewById<android.widget.Button>(R.id.btnResizeApply)
+
+        tvCurrentSize.text = "Current: $currentW × $currentH px"
+        etWidth.setText(currentW.toString())
+        etHeight.setText(currentH.toString())
+        cbKeepRatio.isChecked = true
+
+        var isSyncing = false
+
+        etWidth.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (isSyncing || !cbKeepRatio.isChecked) return
+                val w = s?.toString()?.toIntOrNull() ?: return
+                if (w > 0) {
+                    isSyncing = true
+                    val syncedH = kotlin.math.round(w / aspectRatio).toInt().coerceAtLeast(1)
+                    etHeight.setText(syncedH.toString())
+                    etHeight.setSelection(etHeight.text?.length ?: 0)
+                    isSyncing = false
+                }
+            }
+        })
+
+        etHeight.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (isSyncing || !cbKeepRatio.isChecked) return
+                val h = s?.toString()?.toIntOrNull() ?: return
+                if (h > 0) {
+                    isSyncing = true
+                    val syncedW = kotlin.math.round(h * aspectRatio).toInt().coerceAtLeast(1)
+                    etWidth.setText(syncedW.toString())
+                    etWidth.setSelection(etWidth.text?.length ?: 0)
+                    isSyncing = false
+                }
+            }
+        })
+
+        cbKeepRatio.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                val w = etWidth.text?.toString()?.toIntOrNull()
+                if (w != null && w > 0) {
+                    isSyncing = true
+                    val syncedH = kotlin.math.round(w / aspectRatio).toInt().coerceAtLeast(1)
+                    etHeight.setText(syncedH.toString())
+                    isSyncing = false
+                }
+            }
+        }
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setView(dialogView)
+            .create()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnApply.setOnClickListener {
+            val newW = etWidth.text?.toString()?.toIntOrNull()
+            val newH = etHeight.text?.toString()?.toIntOrNull()
+            if (newW == null || newH == null || newW < 1 || newH < 1) {
+                Toast.makeText(this, "Width dan Height harus lebih dari 0", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (newW == currentW && newH == currentH) {
+                dialog.dismiss()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            performResizeCanvas(newW, newH)
+        }
+
+        dialog.show()
+    }
+
+    private fun performResizeCanvas(newWidth: Int, newHeight: Int) {
+        binding.loadingOverlay.visibility = View.VISIBLE
+        lifecycleScope.launch(Dispatchers.Default) {
+            try {
+                val resizedTiles = canvasView.createResizedBackgroundTiles(newWidth, newHeight)
+                withContext(Dispatchers.Main) {
+                    canvasView.applyResizedCanvasTiles(resizedTiles, newWidth, newHeight)
+                    Toast.makeText(this@EditorActivity, "Canvas resized to ${newWidth} × ${newHeight}", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@EditorActivity, "Resize failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    binding.loadingOverlay.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    // ==================== CUT CANVAS MODE ====================
+
+    private data class CutAspectPreset(
+        val id: String,
+        val portraitW: Float,
+        val portraitH: Float,
+        val portraitLabel: String,
+        val landscapeLabel: String
+    )
+
+    private val cutAspectPresets = listOf(
+        CutAspectPreset("1x1", 1f, 1f, "1×1", "1×1"),
+        CutAspectPreset("1x2", 1f, 2f, "1×2", "2×1"),
+        CutAspectPreset("2x3", 2f, 3f, "2×3", "3×2"),
+        CutAspectPreset("3x4", 3f, 4f, "3×4", "4×3"),
+        CutAspectPreset("4x5", 4f, 5f, "4×5", "5×4"),
+        CutAspectPreset("5x7", 5f, 7f, "5×7", "7×5"),
+        CutAspectPreset("8.5x11", 8.5f, 11f, "8,5×11", "11×8,5"),
+        CutAspectPreset("9x16", 9f, 16f, "9×16", "16×9"),
+        CutAspectPreset("10x16", 10f, 16f, "10×16", "16×10")
+    )
+
+    private var isCutCanvasHorizontal = false
+    private var selectedCutAspectId: String? = null // null = free, "ORIGINAL" = original, or preset.id
+    private var isCutCanvasControlsInitialized = false
+
+    private fun enterCutCanvasMode() {
+        binding.saveSidebar.root.visibility = View.GONE
+
+        // Exit conflicting editor modes cleanly
+        if (isInpaintMode) toggleInpaintMode()
+        if (isTyperModeActive) toggleTyperMode()
+        if (canvasView.isCutModeActive()) exitCutModeUI()
+        hidePropertyDetail()
+
+        isCutCanvasHorizontal = canvasView.canvasWidth > canvasView.canvasHeight
+        selectedCutAspectId = null
+
+        val controls = binding.cutCanvasControls
+        if (!isCutCanvasControlsInitialized) {
+            isCutCanvasControlsInitialized = true
+
+            controls.degreeProtractor.onAngleChanged = { deg ->
+                canvasView.setCutCanvasFineAngle(deg)
+            }
+            controls.degreeProtractor.onInteractionStateChanged = { interacting ->
+                canvasView.setCutCanvasInteracting(interacting)
+            }
+
+            controls.btnCutAspect.setOnClickListener {
+                showCutCanvasAspectPanel()
+            }
+            controls.btnCutRotate.setOnClickListener {
+                canvasView.rotateCutCanvas90()
+                updateCutCanvasToolHighlights()
+            }
+            controls.btnCutMirrorH.setOnClickListener {
+                canvasView.toggleCutCanvasMirrorH()
+                updateCutCanvasToolHighlights()
+            }
+            controls.btnCutMirrorV.setOnClickListener {
+                canvasView.toggleCutCanvasMirrorV()
+                updateCutCanvasToolHighlights()
+            }
+            controls.btnCutCancel.setOnClickListener {
+                exitCutCanvasMode()
+            }
+            controls.btnCutApply.setOnClickListener {
+                applyCutCanvas()
+            }
+
+            controls.btnCutOrientVertical.setOnClickListener {
+                if (isCutCanvasHorizontal) {
+                    isCutCanvasHorizontal = false
+                    onCutCanvasOrientationChanged()
+                }
+            }
+            controls.btnCutOrientHorizontal.setOnClickListener {
+                if (!isCutCanvasHorizontal) {
+                    isCutCanvasHorizontal = true
+                    onCutCanvasOrientationChanged()
+                }
+            }
+            controls.btnCutAspectDone.setOnClickListener {
+                hideCutCanvasAspectPanel()
+            }
+        }
+
+        canvasView.onCutCanvasBoundsChanged = { w, h ->
+            controls.tvCutDimensions.text = "$w × $h"
+        }
+        canvasView.onCutCanvasAngleSynced = { deg ->
+            controls.degreeProtractor.setAngle(deg, notify = false)
+        }
+
+        controls.degreeProtractor.setAngle(0f, notify = false)
+
+        // Hide normal bottom menus and show Cut Canvas controls inside bottomMenuContainer
+        binding.bottomMenuContainer.visibility = View.VISIBLE
+        binding.menuInsert.visibility = View.GONE
+        binding.menuProperties.visibility = View.GONE
+        controls.cutCanvasRoot.visibility = View.VISIBLE
+        controls.cutCanvasMainPanel.visibility = View.VISIBLE
+        controls.cutCanvasAspectPanel.visibility = View.GONE
+
+        canvasView.enterCutCanvasMode()
+        updateCutCanvasToolHighlights()
+    }
+
+    private fun exitCutCanvasMode() {
+        val controls = binding.cutCanvasControls
+        controls.cutCanvasRoot.visibility = View.GONE
+        controls.cutCanvasMainPanel.visibility = View.VISIBLE
+        controls.cutCanvasAspectPanel.visibility = View.GONE
+
+        canvasView.onCutCanvasBoundsChanged = null
+        canvasView.onCutCanvasAngleSynced = null
+        canvasView.exitCutCanvasMode()
+
+        if (canvasView.getSelectedLayer() != null) {
+            showPropertiesMenu()
+        } else {
+            showInsertMenu()
+        }
+    }
+
+    private fun applyCutCanvas() {
+        binding.loadingOverlay.visibility = View.VISIBLE
+        lifecycleScope.launch(Dispatchers.Default) {
+            try {
+                val (croppedBitmap, outW, outH) = canvasView.createCutCanvasBackgroundBitmap()
+                withContext(Dispatchers.Main) {
+                    canvasView.commitCutCanvas(croppedBitmap, outW, outH)
+                    binding.cutCanvasControls.cutCanvasRoot.visibility = View.GONE
+                    binding.cutCanvasControls.cutCanvasMainPanel.visibility = View.VISIBLE
+                    binding.cutCanvasControls.cutCanvasAspectPanel.visibility = View.GONE
+                    canvasView.onCutCanvasBoundsChanged = null
+                    canvasView.onCutCanvasAngleSynced = null
+                    if (canvasView.getSelectedLayer() != null) {
+                        showPropertiesMenu()
+                    } else {
+                        showInsertMenu()
+                    }
+                    Toast.makeText(this@EditorActivity, "Canvas cropped to ${outW} × ${outH}", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@EditorActivity, "Cut Canvas failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    binding.loadingOverlay.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    private fun showCutCanvasAspectPanel() {
+        val controls = binding.cutCanvasControls
+        controls.cutCanvasMainPanel.visibility = View.GONE
+        controls.cutCanvasAspectPanel.visibility = View.VISIBLE
+        updateCutCanvasOrientationUI()
+        rebuildCutCanvasAspectStrip()
+        canvasView.post { canvasView.centerCutCanvasInViewport() }
+    }
+
+    private fun hideCutCanvasAspectPanel() {
+        val controls = binding.cutCanvasControls
+        controls.cutCanvasAspectPanel.visibility = View.GONE
+        controls.cutCanvasMainPanel.visibility = View.VISIBLE
+        updateCutCanvasToolHighlights()
+        canvasView.post { canvasView.centerCutCanvasInViewport() }
+    }
+
+    private fun onCutCanvasOrientationChanged() {
+        updateCutCanvasOrientationUI()
+        val preset = cutAspectPresets.find { it.id == selectedCutAspectId }
+        if (preset != null) {
+            val ratio = if (isCutCanvasHorizontal) {
+                preset.portraitH / preset.portraitW
+            } else {
+                preset.portraitW / preset.portraitH
+            }
+            canvasView.setCutCanvasAspectRatio(ratio, locked = true)
+        }
+        rebuildCutCanvasAspectStrip()
+    }
+
+    private fun updateCutCanvasToolHighlights() {
+        val controls = binding.cutCanvasControls
+        val defaultTint = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        val activeTint = Color.parseColor("#00BCD4")
+
+        controls.ivCutAspect.setColorFilter(if (canvasView.isCutCanvasAspectLocked()) activeTint else defaultTint)
+        controls.ivCutMirrorH.setColorFilter(if (canvasView.isCutCanvasMirrorH()) activeTint else defaultTint)
+        controls.ivCutMirrorV.setColorFilter(if (canvasView.isCutCanvasMirrorV()) activeTint else defaultTint)
+    }
+
+    private fun updateCutCanvasOrientationUI() {
+        val controls = binding.cutCanvasControls
+        val defaultTint = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        val activeTint = Color.parseColor("#00BCD4")
+        val cardBg = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appButtonBgColor)
+        val borderDefault = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appButtonBorderColor)
+
+        fun styleOrient(iv: android.widget.ImageView, selected: Boolean) {
+            iv.setColorFilter(if (selected) activeTint else defaultTint)
+            iv.background = GradientDrawable().apply {
+                cornerRadius = dpToPx(8).toFloat()
+                setColor(if (selected) Color.argb(40, 0, 188, 212) else cardBg)
+                setStroke(dpToPx(1), if (selected) activeTint else borderDefault)
+            }
+        }
+
+        styleOrient(controls.btnCutOrientVertical, !isCutCanvasHorizontal)
+        styleOrient(controls.btnCutOrientHorizontal, isCutCanvasHorizontal)
+    }
+
+    private fun rebuildCutCanvasAspectStrip() {
+        val container = binding.cutCanvasControls.cutAspectRatioContainer
+        container.removeAllViews()
+
+        val iconTint = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        val textPrimary = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appTextColorPrimary)
+        val cardBg = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appButtonBgColor)
+        val borderDefault = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appButtonBorderColor)
+        val activeAccent = Color.parseColor("#00BCD4")
+
+        fun createCardBackground(selected: Boolean): GradientDrawable {
+            return GradientDrawable().apply {
+                cornerRadius = dpToPx(8).toFloat()
+                setColor(if (selected) Color.argb(38, 0, 188, 212) else cardBg)
+                setStroke(dpToPx(if (selected) 2 else 1), if (selected) activeAccent else borderDefault)
+            }
+        }
+
+        fun createItemCard(selected: Boolean, onClick: () -> Unit): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dpToPx(58), dpToPx(56)).apply {
+                    marginEnd = dpToPx(6)
+                }
+                setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+                background = createCardBackground(selected)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+        }
+
+        // 1. Lock / Unlock toggle button (alternates between ic_lock and ic_lock_open)
+        val isLocked = canvasView.isCutCanvasAspectLocked()
+        val lockCard = createItemCard(isLocked) {
+            val nextLocked = !canvasView.isCutCanvasAspectLocked()
+            canvasView.setCutCanvasAspectLocked(nextLocked)
+            if (!nextLocked) {
+                selectedCutAspectId = null
+            }
+            rebuildCutCanvasAspectStrip()
+        }
+        lockCard.addView(android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dpToPx(22), dpToPx(22))
+            setImageResource(if (isLocked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+            setColorFilter(if (isLocked) activeAccent else iconTint)
+        })
+        lockCard.addView(TextView(this).apply {
+            text = if (isLocked) "Lock" else "Unlock"
+            textSize = 10f
+            setTextColor(if (isLocked) activeAccent else textPrimary)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dpToPx(3)
+            }
+        })
+        container.addView(lockCard)
+
+        // 2. Original Ratio button (icon)
+        val isOriginalSelected = selectedCutAspectId == "ORIGINAL" && isLocked
+        val origCard = createItemCard(isOriginalSelected) {
+            selectedCutAspectId = "ORIGINAL"
+            canvasView.setCutCanvasAspectRatio(canvasView.getCutCanvasOriginalRatio(), locked = true)
+            rebuildCutCanvasAspectStrip()
+        }
+        origCard.addView(android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dpToPx(22), dpToPx(22))
+            setImageResource(R.drawable.ic_crop_original)
+            setColorFilter(if (isOriginalSelected) activeAccent else iconTint)
+        })
+        origCard.addView(TextView(this).apply {
+            text = "Asli"
+            textSize = 10f
+            setTextColor(if (isOriginalSelected) activeAccent else textPrimary)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dpToPx(3)
+            }
+        })
+        container.addView(origCard)
+
+        // 3. Ratio preset thumbnails (1x1, 1x2, 2x3, 3x4, 4x5, 5x7, 8.5x11, 9x16, 10x16)
+        val maxThumbPx = dpToPx(22).toFloat()
+        for (preset in cutAspectPresets) {
+            val isSelected = selectedCutAspectId == preset.id && isLocked
+            val wVal = if (isCutCanvasHorizontal) preset.portraitH else preset.portraitW
+            val hVal = if (isCutCanvasHorizontal) preset.portraitW else preset.portraitH
+            val ratio = wVal / hVal
+            val label = if (isCutCanvasHorizontal) preset.landscapeLabel else preset.portraitLabel
+
+            val card = createItemCard(isSelected) {
+                selectedCutAspectId = preset.id
+                canvasView.setCutCanvasAspectRatio(ratio, locked = true)
+                rebuildCutCanvasAspectStrip()
+            }
+
+            // Proportional thumbnail preview frame inside a fixed 24x24dp box
+            val thumbWrapper = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dpToPx(24), dpToPx(24))
+            }
+            val thumbW: Int
+            val thumbH: Int
+            if (ratio >= 1f) {
+                thumbW = maxThumbPx.toInt()
+                thumbH = (maxThumbPx / ratio).toInt().coerceAtLeast(dpToPx(8))
+            } else {
+                thumbH = maxThumbPx.toInt()
+                thumbW = (maxThumbPx * ratio).toInt().coerceAtLeast(dpToPx(8))
+            }
+            val thumbBox = View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(thumbW, thumbH, Gravity.CENTER)
+                background = GradientDrawable().apply {
+                    cornerRadius = dpToPx(2).toFloat()
+                    setColor(if (isSelected) Color.argb(60, 0, 188, 212) else Color.TRANSPARENT)
+                    setStroke(dpToPx(1).coerceAtLeast(2), if (isSelected) activeAccent else iconTint)
+                }
+            }
+            thumbWrapper.addView(thumbBox)
+            card.addView(thumbWrapper)
+
+            card.addView(TextView(this).apply {
+                text = label
+                textSize = 10f
+                setTextColor(if (isSelected) activeAccent else textPrimary)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dpToPx(2)
+                }
+            })
+
+            container.addView(card)
+        }
+    }
+
     private val importTextureLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
             try {
@@ -5369,6 +5846,14 @@ class EditorActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, "Silakan pilih layer terlebih dahulu!", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        sidebarBinding.btnResizeCanvas.setOnClickListener {
+            showResizeCanvasDialog()
+        }
+
+        sidebarBinding.btnCutCanvas.setOnClickListener {
+            enterCutCanvasMode()
         }
 
         sidebarBinding.btnConvertToSmartShape.setOnClickListener {
@@ -7222,6 +7707,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun showInsertMenu() {
+        if (canvasView.isCutCanvasMode) return
         binding.bottomMenuContainer.visibility = View.VISIBLE
         binding.menuInsert.visibility = View.VISIBLE
         binding.menuProperties.visibility = View.GONE
@@ -7277,6 +7763,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun showPropertiesMenu() {
+        if (canvasView.isCutCanvasMode) return
         binding.bottomMenuContainer.visibility = View.VISIBLE
         binding.menuInsert.visibility = View.GONE
         binding.menuProperties.visibility = View.VISIBLE

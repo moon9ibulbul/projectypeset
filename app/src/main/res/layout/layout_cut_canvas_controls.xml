@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cutCanvasRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="?attr/appSurfaceColor"
+    android:clickable="true"
+    android:focusable="true">
+
+    <!-- Degree Protractor (-45° to +45°, 0.01° precision, double-tap to reset to 0°) -->
+    <com.astral.typer.views.DegreeProtractorView
+        android:id="@+id/degreeProtractor"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:paddingHorizontal="12dp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:alpha="0.15"
+        android:background="?attr/appTextColorSecondary" />
+
+    <!-- State 1: Main Cut Canvas Controls (Aspect, Rotate, Mirror H, Mirror V + X / Check) -->
+    <LinearLayout
+        android:id="@+id/cutCanvasMainPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
+
+        <!-- Tools Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="4dp">
+
+            <LinearLayout
+                android:id="@+id/btnCutAspect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless">
+
+                <ImageView
+                    android:id="@+id/ivCutAspect"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_image_aspect_ratio"
+                    app:tint="?attr/appIconTint" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Aspect"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnCutRotate"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless">
+
+                <ImageView
+                    android:id="@+id/ivCutRotate"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_rotate_right"
+                    app:tint="?attr/appIconTint" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Putar"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnCutMirrorH"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless">
+
+                <ImageView
+                    android:id="@+id/ivCutMirrorH"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_mirror_horizontal"
+                    app:tint="?attr/appIconTint" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Mirror H"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btnCutMirrorV"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackgroundBorderless">
+
+                <ImageView
+                    android:id="@+id/ivCutMirrorV"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_mirror_vertical"
+                    app:tint="?attr/appIconTint" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Mirror V"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:singleLine="true" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Action Row: X (Cancel) | Live Dimensions | Check (Apply) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp">
+
+            <ImageView
+                android:id="@+id/btnCutCancel"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="8dp"
+                android:src="@drawable/ic_close"
+                app:tint="?attr/appIconTint"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Cancel Cut Canvas"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+
+            <TextView
+                android:id="@+id/tvCutDimensions"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="1080 × 1080"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="?attr/appTextColorSecondary" />
+
+            <ImageView
+                android:id="@+id/btnCutApply"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="8dp"
+                android:src="@drawable/ic_check"
+                app:tint="?attr/appIconTint"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Apply Cut Canvas"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- State 2: Aspect Ratio Sub-panel (Orientation + Ratios + Selesai) -->
+    <LinearLayout
+        android:id="@+id/cutCanvasAspectPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="6dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
+
+        <!-- Orientation Row (Vertical / Horizontal icons) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:paddingBottom="6dp">
+
+            <ImageView
+                android:id="@+id/btnCutOrientVertical"
+                android:layout_width="38dp"
+                android:layout_height="34dp"
+                android:padding="6dp"
+                android:src="@drawable/ic_crop_portrait"
+                app:tint="?attr/appIconTint"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Vertical"
+                android:layout_marginEnd="12dp" />
+
+            <ImageView
+                android:id="@+id/btnCutOrientHorizontal"
+                android:layout_width="38dp"
+                android:layout_height="34dp"
+                android:padding="6dp"
+                android:src="@drawable/ic_crop_landscape"
+                app:tint="?attr/appIconTint"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Horizontal" />
+        </LinearLayout>
+
+        <!-- Aspect Ratio Options Strip (Lock/Unlock, Original, 1x1..10x16 thumbnails) -->
+        <HorizontalScrollView
+            android:id="@+id/scrollCutAspectRatios"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:paddingHorizontal="8dp"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/cutAspectRatioContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="4dp" />
+        </HorizontalScrollView>
+
+        <!-- Done ("Selesai") Button (returns to main Cut Canvas UI without applying yet) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingTop="6dp"
+            android:paddingHorizontal="16dp">
+
+            <TextView
+                android:id="@+id/btnCutAspectDone"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="120dp"
+                android:paddingHorizontal="24dp"
+                android:gravity="center"
+                android:text="Selesai"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="?attr/appTextColorPrimary"
+                android:background="@drawable/bg_button_dynamic"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</LinearLayout>
