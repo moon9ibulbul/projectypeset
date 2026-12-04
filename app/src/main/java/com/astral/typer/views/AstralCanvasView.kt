@@ -3816,35 +3816,29 @@ class AstralCanvasView @JvmOverloads constructor(
                 paint.color = Color.CYAN
                 paint.strokeWidth = 2f / viewScale
 
-                val denseSteps = 20
+                val denseSteps = 16
                 val outPoint = FloatArray(2)
-
-                fun eval(u: Float, v: Float, out: FloatArray) {
-                    layer.evaluateBezierSurface(u, v, out)
-                }
+                val gridPath = Path()
 
                 for (r in 0..rows) {
-                    val path = Path()
                     val v = r.toFloat() / rows
-                    eval(0f, v, outPoint)
-                    path.moveTo(outPoint[0], outPoint[1])
+                    layer.evaluateBezierSurface(0f, v, outPoint)
+                    gridPath.moveTo(outPoint[0], outPoint[1])
                     for (step in 1..denseSteps) {
-                        eval(step.toFloat() / denseSteps, v, outPoint)
-                        path.lineTo(outPoint[0], outPoint[1])
+                        layer.evaluateBezierSurface(step.toFloat() / denseSteps, v, outPoint)
+                        gridPath.lineTo(outPoint[0], outPoint[1])
                     }
-                    canvas.drawPath(path, paint)
                 }
                 for (c in 0..cols) {
-                    val path = Path()
                     val u = c.toFloat() / cols
-                    eval(u, 0f, outPoint)
-                    path.moveTo(outPoint[0], outPoint[1])
+                    layer.evaluateBezierSurface(u, 0f, outPoint)
+                    gridPath.moveTo(outPoint[0], outPoint[1])
                     for (step in 1..denseSteps) {
-                        eval(u, step.toFloat() / denseSteps, outPoint)
-                        path.lineTo(outPoint[0], outPoint[1])
+                        layer.evaluateBezierSurface(u, step.toFloat() / denseSteps, outPoint)
+                        gridPath.lineTo(outPoint[0], outPoint[1])
                     }
-                    canvas.drawPath(path, paint)
                 }
+                canvas.drawPath(gridPath, paint)
                 val handleRadius = 15f / (((abs(layer.scaleX) + abs(layer.scaleY))/2f) * viewScale)
                 handlePaint.color = Color.YELLOW
                 for (i in 0 until (mesh.size / 2)) canvas.drawCircle(mesh[i*2], mesh[i*2+1], handleRadius, handlePaint)
@@ -4652,13 +4646,53 @@ class AstralCanvasView @JvmOverloads constructor(
                          val mesh = stylableLayer.warpMesh
                          if (mesh != null) {
                              val viewScale = getCurrentViewScale()
-                             val hitRadius = 40f / (((abs(layer.scaleX) + abs(layer.scaleY))/2f) * viewScale)
+                             val avgScale = ((abs(layer.scaleX) + abs(layer.scaleY)) / 2f).coerceAtLeast(0.01f)
+                             val hitRadius = 40f / (avgScale * viewScale)
                              var bestIdx = -1; var minD = Float.MAX_VALUE
                              for (i in 0 until (mesh.size / 2)) {
                                  val d = getDistance(lx, ly, mesh[i*2], mesh[i*2+1])
                                  if (d < hitRadius && d < minD) { minD = d; bestIdx = i }
                              }
-                             if (bestIdx != -1) { warpPointIndex = bestIdx; currentMode = Mode.WARP_DRAG; return true }
+                             if (bestIdx != -1) {
+                                 com.astral.typer.utils.UndoManager.saveState(layers)
+                                 warpPointIndex = bestIdx
+                                 currentMode = Mode.WARP_DRAG
+                                 return true
+                             }
+
+                             // In Puppet Warp per-character mode, dragging is bound to the selected
+                             // character's own mesh bounding box rather than the whole layer's bounds.
+                             if (isWarpToolActive && layer is TextLayer && layer.selectedWarpIndex != -1 && mesh.size >= 2) {
+                                 var minX = mesh[0]; var maxX = mesh[0]
+                                 var minY = mesh[1]; var maxY = mesh[1]
+                                 for (i in 1 until (mesh.size / 2)) {
+                                     val mx = mesh[i * 2]
+                                     val my = mesh[i * 2 + 1]
+                                     if (mx < minX) minX = mx
+                                     if (mx > maxX) maxX = mx
+                                     if (my < minY) minY = my
+                                     if (my > maxY) maxY = my
+                                 }
+                                 val boxMargin = 24f / (avgScale * viewScale)
+                                 if (lx >= minX - boxMargin && lx <= maxX + boxMargin &&
+                                     ly >= minY - boxMargin && ly <= maxY + boxMargin) {
+                                     com.astral.typer.utils.UndoManager.saveState(layers)
+                                     currentMode = Mode.DRAG_LAYER
+                                     lastTouchX = cx
+                                     lastTouchY = cy
+                                     lastLocalX = lx
+                                     lastLocalY = ly
+                                     invalidate()
+                                     return true
+                                 }
+                                 // Touch inside the whole layer's bounding box but outside the selected
+                                 // character's mesh box: do not drag the character or deselect the layer.
+                                 if (layer.contains(cx, cy)) {
+                                     currentMode = Mode.NONE
+                                     hasMoved = true
+                                     return true
+                                 }
+                             }
                          }
                     }
 
@@ -4960,7 +4994,6 @@ class AstralCanvasView @JvmOverloads constructor(
                                 lastTouchX = cx
                                 lastTouchY = cy
                                 invalidate()
-                                onLayerUpdateListener?.onLayerUpdate(layer)
                             } else {
                                 var dx = cx - lastTouchX
                                 var dy = cy - lastTouchY

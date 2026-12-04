@@ -7856,6 +7856,49 @@ class EditorActivity : AppCompatActivity() {
         }
     }
 
+    // Non-rendering marker span used inside the menu EditText so canvas-scale AbsoluteSizeSpan
+    // values (e.g. 100px) do not drastically enlarge text inside the 14sp editor input field.
+    private class EditorAbsoluteSizeMarkerSpan(val size: Int)
+
+    private fun buildDisplaySpannableForEditor(source: CharSequence): SpannableStringBuilder {
+        val sb = SpannableStringBuilder(source)
+        val sizeSpans = sb.getSpans(0, sb.length, android.text.style.AbsoluteSizeSpan::class.java)
+        for (span in sizeSpans) {
+            val sStart = sb.getSpanStart(span)
+            val sEnd = sb.getSpanEnd(span)
+            val flags = sb.getSpanFlags(span)
+            sb.removeSpan(span)
+            if (sStart >= 0 && sEnd >= sStart) {
+                sb.setSpan(EditorAbsoluteSizeMarkerSpan(span.size), sStart, sEnd, flags)
+            }
+        }
+        return sb
+    }
+
+    private fun buildLayerTextFromEditable(editable: CharSequence): SpannableStringBuilder {
+        val sb = SpannableStringBuilder(editable)
+        val markerSpans = sb.getSpans(0, sb.length, EditorAbsoluteSizeMarkerSpan::class.java)
+        for (marker in markerSpans) {
+            val sStart = sb.getSpanStart(marker)
+            val sEnd = sb.getSpanEnd(marker)
+            val flags = sb.getSpanFlags(marker)
+            sb.removeSpan(marker)
+            if (sStart >= 0 && sEnd >= sStart) {
+                sb.setSpan(android.text.style.AbsoluteSizeSpan(marker.size), sStart, sEnd, flags)
+            }
+        }
+        return sb
+    }
+
+    private fun getSelectedSpanSize(et: EditText, layer: TextLayer): Int {
+        val selStart = minOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        val selEnd = maxOf(et.selectionStart, et.selectionEnd).coerceAtLeast(selStart)
+        val markerSize = et.editableText.getSpans(selStart, selEnd, EditorAbsoluteSizeMarkerSpan::class.java).firstOrNull()?.size
+        if (markerSize != null) return markerSize
+        val absSize = et.editableText.getSpans(selStart, selEnd, android.text.style.AbsoluteSizeSpan::class.java).firstOrNull()?.size
+        return absSize ?: layer.fontSize.toInt()
+    }
+
     // --- Shared Input Field ---
     private fun createInputView(layer: TextLayer, isEditable: Boolean): View {
         val inputContainer = LinearLayout(this).apply {
@@ -7876,7 +7919,7 @@ class EditorActivity : AppCompatActivity() {
 
         val editText = EditText(this).apply {
             setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
-            setText(layer.text) // Copies spans
+            setText(buildDisplaySpannableForEditor(layer.text)) // Copies spans without enlarging menu text
             textSize = 14f
             setHint("Type here...")
             setHintTextColor(Color.GRAY)
@@ -7897,7 +7940,7 @@ class EditorActivity : AppCompatActivity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
                     if (s != null) {
-                        layer.text = SpannableStringBuilder(s)
+                        layer.text = buildLayerTextFromEditable(s)
                         canvasView.invalidate()
                     }
                 }
@@ -7913,8 +7956,8 @@ class EditorActivity : AppCompatActivity() {
         val start = et.selectionStart
         val end = et.selectionEnd
 
-        val actualStart = if (start != -1 && end != -1 && start != end) start else 0
-        val actualEnd = if (start != -1 && end != -1 && start != end) end else et.length()
+        val actualStart = if (start != -1 && end != -1 && start != end) minOf(start, end) else 0
+        val actualEnd = if (start != -1 && end != -1 && start != end) maxOf(start, end) else et.length()
 
         // Toggle Logic for StyleSpan, UnderlineSpan, StrikethroughSpan
         if (span is StyleSpan) {
@@ -8020,9 +8063,33 @@ class EditorActivity : AppCompatActivity() {
             for (s in existing) et.editableText.removeSpan(s)
             et.editableText.setSpan(span, actualStart, actualEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else if (span is android.text.style.AbsoluteSizeSpan) {
-            val existing = et.editableText.getSpans(actualStart, actualEnd, android.text.style.AbsoluteSizeSpan::class.java)
-            for (s in existing) et.editableText.removeSpan(s)
-            et.editableText.setSpan(span, actualStart, actualEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val existingAbs = et.editableText.getSpans(actualStart, actualEnd, android.text.style.AbsoluteSizeSpan::class.java)
+            for (s in existingAbs) {
+                val sStart = et.editableText.getSpanStart(s)
+                val sEnd = et.editableText.getSpanEnd(s)
+                val sSize = s.size
+                et.editableText.removeSpan(s)
+                if (sStart < actualStart) {
+                    et.editableText.setSpan(EditorAbsoluteSizeMarkerSpan(sSize), sStart, actualStart, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                if (sEnd > actualEnd) {
+                    et.editableText.setSpan(EditorAbsoluteSizeMarkerSpan(sSize), actualEnd, sEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            val existingMarkers = et.editableText.getSpans(actualStart, actualEnd, EditorAbsoluteSizeMarkerSpan::class.java)
+            for (s in existingMarkers) {
+                val sStart = et.editableText.getSpanStart(s)
+                val sEnd = et.editableText.getSpanEnd(s)
+                val sSize = s.size
+                et.editableText.removeSpan(s)
+                if (sStart < actualStart) {
+                    et.editableText.setSpan(EditorAbsoluteSizeMarkerSpan(sSize), sStart, actualStart, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                if (sEnd > actualEnd) {
+                    et.editableText.setSpan(EditorAbsoluteSizeMarkerSpan(sSize), actualEnd, sEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            et.editableText.setSpan(EditorAbsoluteSizeMarkerSpan(span.size), actualStart, actualEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         } else if (span is com.astral.typer.utils.LetterSpacingSpan) {
             val existing = et.editableText.getSpans(actualStart, actualEnd, com.astral.typer.utils.LetterSpacingSpan::class.java)
             for (s in existing) et.editableText.removeSpan(s)
@@ -8051,7 +8118,7 @@ class EditorActivity : AppCompatActivity() {
                 layer.isUnderline = false
                 layer.isStrikethrough = false
             }
-            layer.text = SpannableStringBuilder(et.editableText)
+            layer.text = buildLayerTextFromEditable(et.editableText)
             canvasView.invalidate()
         }
     }
@@ -10571,7 +10638,7 @@ class EditorActivity : AppCompatActivity() {
                 }
             }
 
-            layer.text = android.text.SpannableStringBuilder(et.editableText)
+            layer.text = buildLayerTextFromEditable(et.editableText)
             canvasView.invalidate()
         }
     }
@@ -10956,8 +11023,9 @@ class EditorActivity : AppCompatActivity() {
             onMinus = {
                 val et = activeEditText
                 if (et != null && et.selectionStart != et.selectionEnd) {
-                    val currentSize = (et.editableText.getSpans(et.selectionStart, et.selectionEnd, android.text.style.AbsoluteSizeSpan::class.java).firstOrNull()?.size ?: layer.fontSize.toInt()) - 1
-                    applySpanToSelection(android.text.style.AbsoluteSizeSpan(currentSize.coerceAtLeast(10)))
+                    val newSize = (getSelectedSpanSize(et, layer) - 1).coerceAtLeast(10)
+                    applySpanToSelection(android.text.style.AbsoluteSizeSpan(newSize))
+                    ((canvasView.parent as? View)?.findViewWithTag<TextView>("VAL_TEXT_SIZE"))?.text = "$newSize pt"
                 } else {
                     layer.fontSize = (layer.fontSize - 1).coerceAtLeast(10f)
                     canvasView.invalidate()
@@ -10967,8 +11035,9 @@ class EditorActivity : AppCompatActivity() {
             onPlus = {
                 val et = activeEditText
                 if (et != null && et.selectionStart != et.selectionEnd) {
-                    val currentSize = (et.editableText.getSpans(et.selectionStart, et.selectionEnd, android.text.style.AbsoluteSizeSpan::class.java).firstOrNull()?.size ?: layer.fontSize.toInt()) + 1
-                    applySpanToSelection(android.text.style.AbsoluteSizeSpan(currentSize))
+                    val newSize = getSelectedSpanSize(et, layer) + 1
+                    applySpanToSelection(android.text.style.AbsoluteSizeSpan(newSize))
+                    ((canvasView.parent as? View)?.findViewWithTag<TextView>("VAL_TEXT_SIZE"))?.text = "$newSize pt"
                 } else {
                     layer.fontSize += 1
                     canvasView.invalidate()
@@ -10984,8 +11053,9 @@ class EditorActivity : AppCompatActivity() {
         textSizeControl.findViewWithTag<View>("MINUS_BTN")?.setOnClickListener {
             val et = activeEditText
             if (et != null && et.selectionStart != et.selectionEnd) {
-                val currentSize = (et.editableText.getSpans(et.selectionStart, et.selectionEnd, android.text.style.AbsoluteSizeSpan::class.java).firstOrNull()?.size ?: layer.fontSize.toInt()) - 1
-                applySpanToSelection(android.text.style.AbsoluteSizeSpan(currentSize.coerceAtLeast(10)))
+                val newSize = (getSelectedSpanSize(et, layer) - 1).coerceAtLeast(10)
+                applySpanToSelection(android.text.style.AbsoluteSizeSpan(newSize))
+                tvSizeVal?.text = "$newSize pt"
             } else {
                 layer.fontSize = (layer.fontSize - 1).coerceAtLeast(10f)
                 canvasView.invalidate()
@@ -10995,8 +11065,9 @@ class EditorActivity : AppCompatActivity() {
         textSizeControl.findViewWithTag<View>("PLUS_BTN")?.setOnClickListener {
             val et = activeEditText
             if (et != null && et.selectionStart != et.selectionEnd) {
-                val currentSize = (et.editableText.getSpans(et.selectionStart, et.selectionEnd, android.text.style.AbsoluteSizeSpan::class.java).firstOrNull()?.size ?: layer.fontSize.toInt()) + 1
-                applySpanToSelection(android.text.style.AbsoluteSizeSpan(currentSize))
+                val newSize = getSelectedSpanSize(et, layer) + 1
+                applySpanToSelection(android.text.style.AbsoluteSizeSpan(newSize))
+                tvSizeVal?.text = "$newSize pt"
             } else {
                 layer.fontSize += 1
                 canvasView.invalidate()
@@ -12348,7 +12419,7 @@ class EditorActivity : AppCompatActivity() {
                      val existingSpan = spans.firstOrNull()
                      if (existingSpan != null && existingSpan.strokeColor == c && existingSpan.strokeWidth > 0f) {
                          for (s in spans) et.editableText.removeSpan(s)
-                         layer.text = SpannableStringBuilder(et.editableText)
+                         layer.text = buildLayerTextFromEditable(et.editableText)
                          canvasView.invalidate()
                      } else {
                          val w = existingSpan?.strokeWidth ?: (if (stylableLayer.strokeWidth > 0f) stylableLayer.strokeWidth else 5f)
@@ -12430,7 +12501,7 @@ class EditorActivity : AppCompatActivity() {
                         for (s in etCurrent.editableText.getSpans(etCurrent.selectionStart, etCurrent.selectionEnd, com.astral.typer.utils.StrokeSpan::class.java)) {
                             etCurrent.editableText.removeSpan(s)
                         }
-                        layer.text = SpannableStringBuilder(etCurrent.editableText)
+                        layer.text = buildLayerTextFromEditable(etCurrent.editableText)
                         canvasView.invalidate()
                     } else {
                         applySpanToSelection(com.astral.typer.utils.StrokeSpan(currentColor, newW))
