@@ -13091,25 +13091,33 @@ class EditorActivity : AppCompatActivity() {
 
     private fun initWarpMesh(layer: Layer, rows: Int, cols: Int, forceReset: Boolean = false) {
          val w = layer.getWidth(); val h = layer.getHeight()
-         val count = (rows + 1) * (cols + 1); val mesh = FloatArray(count * 2); var index = 0
-         val hasOldMesh = !forceReset && (layer is StylableLayer) && (layer.warpMesh != null)
-         val outPoint = FloatArray(2)
-         for (r in 0..rows) {
-             val v = r / rows.toFloat()
-             for (c in 0..cols) {
-                 val u = c / cols.toFloat()
-                 if (hasOldMesh) {
-                     layer.evaluateBezierSurface(u, v, outPoint)
-                     mesh[index++] = outPoint[0]; mesh[index++] = outPoint[1]
-                 } else {
-                     val x = -w/2f + (w * u)
-                     val y = -h/2f + (h * v)
-                     mesh[index++] = x; mesh[index++] = y
+         val stylable = layer as? StylableLayer
+         val oldMesh = stylable?.warpMesh
+         val oldRows = stylable?.warpRows ?: rows
+         val oldCols = stylable?.warpCols ?: cols
+         val expectedOldSize = (oldRows + 1) * (oldCols + 1) * 2
+         val hasOldMesh = !forceReset && oldMesh != null && oldRows >= 1 && oldCols >= 1 && oldMesh.size >= expectedOldSize
+
+         val mesh = if (hasOldMesh) {
+             com.astral.typer.utils.BezierWarpHelper.resampleBezierMesh(oldMesh!!, oldRows, oldCols, rows, cols)
+         } else {
+             val count = (rows + 1) * (cols + 1)
+             val fresh = FloatArray(count * 2)
+             var index = 0
+             for (r in 0..rows) {
+                 val v = r / rows.toFloat()
+                 for (c in 0..cols) {
+                     val u = c / cols.toFloat()
+                     val x = -w / 2f + (w * u)
+                     val y = -h / 2f + (h * v)
+                     fresh[index++] = x; fresh[index++] = y
                  }
              }
+             fresh
          }
-         if (layer is StylableLayer) {
-             layer.warpMesh = mesh; layer.warpRows = rows; layer.warpCols = cols
+         if (stylable != null) {
+             stylable.warpMesh = mesh; stylable.warpRows = rows; stylable.warpCols = cols
+             layer.updateDenseWarpMesh()
          }
     }
 
