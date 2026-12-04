@@ -87,6 +87,7 @@ class EditorActivity : AppCompatActivity() {
     // Style Rearrange & Folder Selection
     private var isStyleRearrangeMode = false
     private var selectedStyleFolderId: String? = "ALL" // "ALL", "UNASSIGNED", or folder.id
+    private val layerAppliedStyleMap = java.util.WeakHashMap<TextLayer, StyleManager.StyleModel>()
     private var selectedSfxPresetFolderId: String = "ALL" // "ALL", "UNASSIGNED", or folder.id
 
     // Typer
@@ -4010,9 +4011,9 @@ class EditorActivity : AppCompatActivity() {
         }
 
         if (isEffectActive(TextEffectType.WOOD_SCRATCH)) {
-                // Slider: Intensity (0 to 200%)
+                // Slider: Intensity (0 to 400%)
                 val currentIntensity = stylableLayer.woodScratchIntensity
-                val s1 = createSlider("Intensity: ${(currentIntensity * 100).toInt()}%", (currentIntensity * 100).toInt(), 200) { p ->
+                val s1 = createSlider("Intensity: ${(currentIntensity * 100).toInt()}%", (currentIntensity * 100).toInt(), 400) { p ->
                     stylableLayer.woodScratchIntensity = p / 100f
                     canvasView.invalidate()
                 }
@@ -5326,6 +5327,12 @@ class EditorActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
+
+        sidebarBinding.btnRemoveRaw.setOnClickListener {
+            canvasView.setRawPanelImage(null)
+            sidebarBinding.layoutRawControls.visibility = View.GONE
+            Toast.makeText(this, "RAW Panel Removed", Toast.LENGTH_SHORT).show()
+        }
 
         // Back Buttons
         val backAction = {
@@ -6799,10 +6806,71 @@ class EditorActivity : AppCompatActivity() {
         if (style.isStrike) text.setSpan(StrikethroughSpan(), 0, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 
         layer.text = text
+        layerAppliedStyleMap[layer] = style
         canvasView.invalidate()
     }
 
-    private fun showStyleMenu() {
+    private fun isStyleMatchingLayer(style: StyleManager.StyleModel, layer: TextLayer): Boolean {
+        if (style.color != layer.color ||
+            style.fontSize != layer.fontSize ||
+            style.fontPath != layer.fontPath ||
+            style.opacity != layer.opacity ||
+            style.strokeColor != layer.strokeColor ||
+            style.strokeWidth != layer.strokeWidth ||
+            style.doubleStrokeColor != layer.doubleStrokeColor ||
+            style.doubleStrokeWidth != layer.doubleStrokeWidth ||
+            (style.tripleStrokeColor ?: Color.WHITE) != layer.tripleStrokeColor ||
+            (style.tripleStrokeWidth ?: 0f) != layer.tripleStrokeWidth ||
+            style.isGradient != layer.isGradient ||
+            style.shadowColor != layer.shadowColor ||
+            style.shadowRadius != layer.shadowRadius ||
+            style.shadowDx != layer.shadowDx ||
+            style.shadowDy != layer.shadowDy ||
+            (style.shadowThickness ?: 0f) != layer.shadowThickness ||
+            style.isMotionShadow != layer.isMotionShadow ||
+            (style.currentEffect ?: "NONE") != layer.currentEffect.name ||
+            (style.secondaryEffect ?: "NONE") != layer.secondaryEffect.name ||
+            (style.tertiaryEffect ?: "NONE") != layer.tertiaryEffect.name ||
+            style.isBold != layer.isBold ||
+            style.isItalic != layer.isItalic ||
+            style.isUnderline != layer.isUnderline ||
+            style.isStrike != layer.isStrikethrough ||
+            style.letterSpacing != layer.letterSpacing ||
+            style.lineSpacing != layer.lineSpacing ||
+            style.textWeight != layer.textWeight
+        ) {
+            return false
+        }
+        if (style.isGradient) {
+            if (style.gradientStart != layer.gradientStartColor ||
+                style.gradientEnd != layer.gradientEndColor ||
+                style.gradientAngle != layer.gradientAngle ||
+                style.hasMiddleColor != layer.hasMiddleColor ||
+                (style.hasMiddleColor && style.gradientMiddleColor != layer.gradientMiddleColor) ||
+                style.isGradientText != layer.isGradientText ||
+                style.isGradientStroke1 != layer.isGradientStroke1 ||
+                style.isGradientStroke2 != layer.isGradientStroke2 ||
+                style.isGradientStroke3 != layer.isGradientStroke3 ||
+                style.isGradientShadow != layer.isGradientShadow
+            ) {
+                return false
+            }
+        }
+        if (style.isMotionShadow) {
+            if (style.motionDist != layer.motionShadowDistance ||
+                style.motionAngle != layer.motionShadowAngle ||
+                style.motionThickness != layer.motionShadowThickness
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun showStyleMenu(
+        preserveScrollState: android.os.Parcelable? = null,
+        preferredStyle: StyleManager.StyleModel? = null
+    ) {
         val container = prepareContainer()
         val layer = canvasView.getSelectedLayer() as? TextLayer
 
@@ -6998,23 +7066,35 @@ class EditorActivity : AppCompatActivity() {
             container.addView(recyclerView)
 
             val activeStyleIndex = if (layer != null) {
-                filteredStyles.indexOfFirst { style ->
-                    style.color == layer.color &&
-                    style.fontSize == layer.fontSize &&
-                    style.fontPath == layer.fontPath &&
-                    style.strokeColor == layer.strokeColor &&
-                    style.strokeWidth == layer.strokeWidth &&
-                    style.doubleStrokeColor == layer.doubleStrokeColor &&
-                    style.doubleStrokeWidth == layer.doubleStrokeWidth
+                val preferredIndex = if (preferredStyle != null) {
+                    filteredStyles.indexOfFirst { it === preferredStyle }.takeIf { it != -1 }
+                        ?: filteredStyles.indexOf(preferredStyle)
+                } else -1
+
+                if (preferredIndex != -1) {
+                    preferredIndex
+                } else {
+                    val rememberedStyle = layerAppliedStyleMap[layer]
+                    val rememberedIndex = if (rememberedStyle != null && isStyleMatchingLayer(rememberedStyle, layer)) {
+                        filteredStyles.indexOfFirst { it === rememberedStyle }.takeIf { it != -1 }
+                            ?: filteredStyles.indexOf(rememberedStyle)
+                    } else -1
+
+                    if (rememberedIndex != -1) {
+                        rememberedIndex
+                    } else {
+                        filteredStyles.indexOfFirst { style -> isStyleMatchingLayer(style, layer) }
+                    }
                 }
             } else -1
 
             val adapter = StyleAdapter(this, lifecycleScope, filteredStyles, activeStyleIndex,
                 onApply = { style ->
                     if (!isStyleRearrangeMode && layer != null) {
+                        val scrollState = recyclerView.layoutManager?.onSaveInstanceState()
                         applyStyleToLayer(layer, style)
                         Toast.makeText(this, "Style Applied", Toast.LENGTH_SHORT).show()
-                        showStyleMenu()
+                        showStyleMenu(preserveScrollState = scrollState, preferredStyle = style)
                     }
                 },
                 onLongClick = { view, _, style ->
@@ -7089,7 +7169,11 @@ class EditorActivity : AppCompatActivity() {
             }
             recyclerView.adapter = adapter
 
-            if (activeStyleIndex != -1) {
+            if (preserveScrollState != null) {
+                recyclerView.post {
+                    recyclerView.layoutManager?.onRestoreInstanceState(preserveScrollState)
+                }
+            } else if (activeStyleIndex != -1) {
                 recyclerView.post {
                     recyclerView.scrollToPosition(activeStyleIndex)
                 }
@@ -8273,10 +8357,11 @@ class EditorActivity : AppCompatActivity() {
     }
 
     // --- FONT MENU ---
-    private fun showFontPicker() {
+    private fun showFontPicker(initialTab: String? = null, initialSearchQuery: String = "") {
         isFontPickerVisible = true
         val container = prepareContainer()
         val layer = canvasView.getSelectedLayer() as? TextLayer ?: return
+        var currentSearchQuery = initialSearchQuery
 
         container.addView(createInputView(layer, false))
 
@@ -8400,6 +8485,10 @@ class EditorActivity : AppCompatActivity() {
                 )
                 maxLines = 1
                 inputType = android.text.InputType.TYPE_CLASS_TEXT
+                if (currentSearchQuery.isNotEmpty()) {
+                    setText(currentSearchQuery)
+                    setSelection(currentSearchQuery.length)
+                }
             }
             searchHeaderLayout.addView(searchInput)
             outerLayout.addView(searchHeaderLayout)
@@ -8594,7 +8683,7 @@ class EditorActivity : AppCompatActivity() {
                                             layer.fontPath = item.localPath
                                             canvasView.invalidate()
                                         }
-                                        showFontPicker()
+                                        showFontPicker(type, currentSearchQuery)
                                     } else {
                                         btnAction.text = "Downloading..."
                                         btnAction.isEnabled = false
@@ -8614,7 +8703,7 @@ class EditorActivity : AppCompatActivity() {
                                                     layer.fontPath = item.localPath
                                                     canvasView.invalidate()
                                                 }
-                                                showFontPicker()
+                                                showFontPicker(type, currentSearchQuery)
                                             } else {
                                                 Toast.makeText(this@EditorActivity, "Failed to download font", Toast.LENGTH_SHORT).show()
                                                 btnAction.text = "Download"
@@ -8663,12 +8752,13 @@ class EditorActivity : AppCompatActivity() {
                             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                         }
 
-                        renderStoreFonts("", true)
+                        renderStoreFonts(currentSearchQuery.trim(), true)
 
                         searchInput.addTextChangedListener(object: TextWatcher {
                             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                                renderStoreFonts(s?.toString() ?: "", true)
+                                currentSearchQuery = s?.toString() ?: ""
+                                renderStoreFonts(currentSearchQuery.trim(), true)
                             }
                             override fun afterTextChanged(s: Editable?) {}
                         })
@@ -8768,7 +8858,7 @@ class EditorActivity : AppCompatActivity() {
                                         layer.fontPath = if (font.isCustom) font.path else font.name // Save Identifier
                                         canvasView.invalidate()
                                     }
-                                    showFontPicker()
+                                    showFontPicker(type, currentSearchQuery)
                                 }
                             }
 
@@ -8851,6 +8941,7 @@ class EditorActivity : AppCompatActivity() {
                                                      layer.fontPath = if (font.isCustom) font.path else font.name
                                                      canvasView.invalidate()
                                                  }
+                                                 showFontPicker(type, currentSearchQuery)
                                              }
                                          }
 
@@ -8888,12 +8979,13 @@ class EditorActivity : AppCompatActivity() {
                         }
                     }
 
-                    renderFonts("")
+                    renderFonts(currentSearchQuery)
 
                     searchInput.addTextChangedListener(object: TextWatcher {
                         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                             renderFonts(s?.toString() ?: "")
+                             currentSearchQuery = s?.toString() ?: ""
+                             renderFonts(currentSearchQuery)
                         }
                         override fun afterTextChanged(s: Editable?) {}
                     })
@@ -8937,24 +9029,25 @@ class EditorActivity : AppCompatActivity() {
         container.addView(tabsScroll)
         container.addView(contentContainer)
 
-        // Find initial tab for current font
-        val allFonts = FontManager.getStandardFonts(this) + FontManager.getCustomFonts(this)
-        val currentFontItem = if (!layer.fontPath.isNullOrEmpty()) {
-            FontManager.findMatchingFont(allFonts, layer.fontPath)
+        val defaultTab = if (initialTab != null && tabNames.contains(initialTab)) {
+            initialTab
         } else {
-            allFonts.find { f -> f.typeface == layer.typeface }
-        }
+            // Find initial tab for current font
+            val allFonts = FontManager.getStandardFonts(this) + FontManager.getCustomFonts(this)
+            val currentFontItem = if (!layer.fontPath.isNullOrEmpty()) {
+                FontManager.findMatchingFont(allFonts, layer.fontPath)
+            } else {
+                allFonts.find { f -> f.typeface == layer.typeface }
+            }
 
-        var defaultTab = "Standard"
-        if (currentFontItem != null) {
-            if (currentFontItem.isCustom) {
+            if (currentFontItem != null && currentFontItem.isCustom) {
                 val fontPrefs = getSharedPreferences("font_prefs", Context.MODE_PRIVATE)
                 val fontId = currentFontItem.path ?: currentFontItem.name
                 val assigned = fontPrefs.getStringSet("font_categories_$fontId", emptySet()) ?: emptySet()
                 val matchedCategory = categories.firstOrNull { assigned.contains(it) }
-                defaultTab = matchedCategory ?: "My Font"
+                matchedCategory ?: "My Font"
             } else {
-                defaultTab = "Standard"
+                "Standard"
             }
         }
 
@@ -13128,7 +13221,7 @@ class EditorActivity : AppCompatActivity() {
                 layer.isWarp = true
                 if (layer is TextLayer) {
                     val targets = layer.getWarpTargets().filter { it.index != -1 }
-                    if (targets.isNotEmpty() && (layer.selectedWarpIndex == -1 || layer.selectedWarpIndex >= targets.size)) {
+                    if (targets.isNotEmpty() && (layer.selectedWarpIndex == -1 || targets.none { it.index == layer.selectedWarpIndex })) {
                         layer.selectedWarpIndex = targets[0].index
                     }
                     if (layer.warpMesh == null) {
@@ -13144,7 +13237,7 @@ class EditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPuppetWarpMenu() {
+    private fun showPuppetWarpMenu(scrollY: Int = 0) {
         val container = prepareContainer()
         val layer = canvasView.getSelectedLayer() ?: return
         val textLayer = layer as? TextLayer ?: return
@@ -13154,6 +13247,10 @@ class EditorActivity : AppCompatActivity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16, 8, 16, 8)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
 
         val title = TextView(this).apply {
@@ -13217,13 +13314,16 @@ class EditorActivity : AppCompatActivity() {
                         textLayer.initWarpMeshForTarget(target.index, textLayer.warpRows, textLayer.warpCols)
                     }
                     canvasView.invalidate()
-                    showPuppetWarpMenu()
+                    showPuppetWarpMenu(scroll.scrollY)
                 }
             }
             currentRow?.addView(btn)
         }
         scroll.addView(grid)
         layout.addView(scroll)
+        if (scrollY > 0) {
+            scroll.post { scroll.scrollTo(0, scrollY) }
+        }
 
         if (textLayer.selectedWarpIndex != -1) {
             val controlRow = LinearLayout(this).apply {
@@ -13263,13 +13363,13 @@ class EditorActivity : AppCompatActivity() {
             controlRow.addView(createCounter("Rows", letterRows, 1) {
                 textLayer.initWarpMeshForTarget(textLayer.selectedWarpIndex, it, textLayer.warpCols)
                 canvasView.invalidate()
-                showPuppetWarpMenu()
+                showPuppetWarpMenu(scroll.scrollY)
             })
 
             controlRow.addView(createCounter("Cols", letterCols, 1) {
                 textLayer.initWarpMeshForTarget(textLayer.selectedWarpIndex, textLayer.warpRows, it)
                 canvasView.invalidate()
-                showPuppetWarpMenu()
+                showPuppetWarpMenu(scroll.scrollY)
             })
 
             layout.addView(controlRow)

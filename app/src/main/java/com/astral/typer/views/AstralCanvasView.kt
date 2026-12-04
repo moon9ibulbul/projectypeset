@@ -2088,6 +2088,16 @@ class AstralCanvasView @JvmOverloads constructor(
                 }
             }
 
+            if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.ON_TOP) {
+                val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                rawPaint.alpha = rawPanelOpacity
+                for (tile in rawPanelTiles) {
+                    if (RectF.intersects(tile.rect, visibleViewport)) {
+                        snapCanvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPaint)
+                    }
+                }
+            }
+
             paint.color = Color.LTGRAY
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2f
@@ -2098,15 +2108,13 @@ class AstralCanvasView @JvmOverloads constructor(
             val viewScale = if (disableLOD) 1.0f else getCurrentViewScale()
             drawLayers(snapCanvas, layers, visibleViewport, skipEffects = false, viewScale = viewScale)
 
-            if (rawPanelTiles.isNotEmpty()) {
+            if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.BESIDE) {
                 val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
                 rawPaint.alpha = rawPanelOpacity
                 val rawViewport = RectF(visibleViewport)
                 snapCanvas.save()
-                if (rawPanelMode == RawPanelMode.BESIDE) {
-                    snapCanvas.translate(canvasWidth.toFloat(), 0f)
-                    rawViewport.offset(-canvasWidth.toFloat(), 0f)
-                }
+                snapCanvas.translate(canvasWidth.toFloat(), 0f)
+                rawViewport.offset(-canvasWidth.toFloat(), 0f)
                 for (tile in rawPanelTiles) {
                     if (RectF.intersects(tile.rect, rawViewport)) {
                         snapCanvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPaint)
@@ -2161,8 +2169,8 @@ class AstralCanvasView @JvmOverloads constructor(
             }
         }
 
-        if (rawPanelTiles.isNotEmpty()) {
-            val rx = if (rawPanelMode == RawPanelMode.ON_TOP) x else x - canvasWidth
+        if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.BESIDE) {
+            val rx = x - canvasWidth
             val ry = y
 
             if (rx >= 0 && rx < rawPanelWidth && ry >= 0 && ry < rawPanelHeight) {
@@ -3295,6 +3303,16 @@ class AstralCanvasView @JvmOverloads constructor(
             }
         }
 
+        // Draw RAW Panel (ON_TOP) above background image only, underneath all layers
+        if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.ON_TOP) {
+            rawPanelDrawPaint.alpha = rawPanelOpacity
+            for (tile in rawPanelTiles) {
+                if (RectF.intersects(tile.rect, reusableVisibleViewport)) {
+                    canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPanelDrawPaint)
+                }
+            }
+        }
+
         // Draw Border
         paint.color = Color.LTGRAY
         paint.style = Paint.Style.STROKE
@@ -3307,16 +3325,14 @@ class AstralCanvasView @JvmOverloads constructor(
         // Draw Layers
         drawScene(canvas, reusableVisibleViewport, currentViewScale)
 
-        // Draw RAW Panel with Frustum Culling
-        if (rawPanelTiles.isNotEmpty()) {
+        // Draw RAW Panel (BESIDE) with Frustum Culling
+        if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.BESIDE) {
             reusableRawViewport.set(reusableVisibleViewport)
             rawPanelDrawPaint.alpha = rawPanelOpacity
 
             canvas.save()
-            if (rawPanelMode == RawPanelMode.BESIDE) {
-                canvas.translate(canvasWidth.toFloat(), 0f)
-                reusableRawViewport.offset(-canvasWidth.toFloat(), 0f)
-            }
+            canvas.translate(canvasWidth.toFloat(), 0f)
+            reusableRawViewport.offset(-canvasWidth.toFloat(), 0f)
 
             for (tile in rawPanelTiles) {
                 if (RectF.intersects(tile.rect, reusableRawViewport)) {
@@ -3572,21 +3588,30 @@ class AstralCanvasView @JvmOverloads constructor(
                  }
              }
 
+             // Draw RAW Panel (ON_TOP) above background image only, underneath layers
+             if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.ON_TOP) {
+                 val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                 rawPaint.alpha = rawPanelOpacity
+                 for (tile in rawPanelTiles) {
+                     if (RectF.intersects(tile.rect, magViewport)) {
+                         canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, rawPaint)
+                     }
+                 }
+             }
+
              // Draw Layers in Eyedropper with Frustum Culling and Fast Interaction Mode (skipEffects = true)
              drawLayers(canvas, layers, magViewport, skipEffects = true)
 
-             // Draw RAW Panel in Magnifying Glass
-             if (rawPanelTiles.isNotEmpty()) {
+             // Draw RAW Panel (BESIDE) in Magnifying Glass
+             if (rawPanelTiles.isNotEmpty() && rawPanelMode == RawPanelMode.BESIDE) {
                  val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
                  rawPaint.alpha = rawPanelOpacity
 
                  val rawViewport = RectF(magViewport)
 
                  canvas.save()
-                 if (rawPanelMode == RawPanelMode.BESIDE) {
-                     canvas.translate(canvasWidth.toFloat(), 0f)
-                     rawViewport.offset(-canvasWidth.toFloat(), 0f)
-                 }
+                 canvas.translate(canvasWidth.toFloat(), 0f)
+                 rawViewport.offset(-canvasWidth.toFloat(), 0f)
 
                  for (tile in rawPanelTiles) {
                      if (RectF.intersects(tile.rect, rawViewport)) {
