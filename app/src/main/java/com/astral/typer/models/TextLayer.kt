@@ -636,6 +636,17 @@ class TextLayer(
     @Transient val morphedCharBmpCache = mutableMapOf<Int, Bitmap>()
     @Transient val morphedCharBmpHash = mutableMapOf<Int, Int>()
 
+    @Transient val unwarpedCharBmpCache = mutableMapOf<Int, Bitmap>()
+    @Transient val unwarpedCharBmpHash = mutableMapOf<Int, Int>()
+
+    private class CachedCharLayout(
+        val layout: StaticLayout,
+        val offsetX: Float,
+        val offsetY: Float
+    )
+    @Transient private val charLayoutCache = mutableMapOf<Int, CachedCharLayout>()
+    @Transient private var charLayoutCacheKey: Int = 0
+
     @Transient val stroke1CharBmpCache = mutableMapOf<Int, Bitmap>()
     @Transient val stroke1CharBmpHash = mutableMapOf<Int, Int>()
     @Transient val stroke1CharOffset = mutableMapOf<Int, IntArray>()
@@ -655,6 +666,8 @@ class TextLayer(
         stroke3BmpCache?.recycle(); stroke3BmpCache = null; stroke3BmpHash = 0
 
         morphedCharBmpCache.values.forEach { it.recycle() }; morphedCharBmpCache.clear(); morphedCharBmpHash.clear()
+        unwarpedCharBmpCache.values.forEach { it.recycle() }; unwarpedCharBmpCache.clear(); unwarpedCharBmpHash.clear()
+        charLayoutCache.clear(); charLayoutCacheKey = 0
         stroke1CharBmpCache.values.forEach { it.recycle() }; stroke1CharBmpCache.clear(); stroke1CharBmpHash.clear(); stroke1CharOffset.clear()
         stroke2CharBmpCache.values.forEach { it.recycle() }; stroke2CharBmpCache.clear(); stroke2CharBmpHash.clear(); stroke2CharOffset.clear()
         stroke3CharBmpCache.values.forEach { it.recycle() }; stroke3CharBmpCache.clear(); stroke3CharBmpHash.clear(); stroke3CharOffset.clear()
@@ -1891,18 +1904,35 @@ class TextLayer(
             val hasFlipFlag = transformTypes.contains("Flip Flag")
             val hasDots = transformTypes.contains("Centered Double/Triple Dots")
 
+            val baseSizes: FloatArray? = if (hasB2S || hasS2B) {
+                FloatArray(len) { idx ->
+                    text.getSpans(idx, idx + 1, android.text.style.AbsoluteSizeSpan::class.java)
+                        .lastOrNull { text.getSpanStart(it) <= idx && text.getSpanEnd(it) >= idx + 1 }
+                        ?.size?.toFloat() ?: fontSize
+                }.also {
+                    val existingSizeSpans = tempText.getSpans(0, len, android.text.style.AbsoluteSizeSpan::class.java)
+                    for (s in existingSizeSpans) tempText.removeSpan(s)
+                }
+            } else null
+
             for (i in 0 until len) {
                 val c = tempText[i]
-                if (c.isWhitespace()) continue
+                if (c.isWhitespace()) {
+                    if (baseSizes != null && baseSizes[i] != fontSize) {
+                        tempText.setSpan(android.text.style.AbsoluteSizeSpan(baseSizes[i].toInt().coerceAtLeast(10)), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    continue
+                }
 
                 val progress = if (len > 1) i.toFloat() / (len - 1) else 0.5f
 
-                    // Size transforms
+                    // Size transforms (combine with any manual per-character AbsoluteSizeSpan)
+                    val charBaseSize = baseSizes?.get(i) ?: fontSize
                     if (hasB2S) {
-                        val newSize = (fontSize * (1f + (0.5f - progress) * transformSizeMultiplier)).toInt().coerceAtLeast(10)
+                        val newSize = (charBaseSize * (1f + (0.5f - progress) * transformSizeMultiplier)).toInt().coerceAtLeast(10)
                         tempText.setSpan(android.text.style.AbsoluteSizeSpan(newSize), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     } else if (hasS2B) {
-                        val newSize = (fontSize * (1f + (progress - 0.5f) * transformSizeMultiplier)).toInt().coerceAtLeast(10)
+                        val newSize = (charBaseSize * (1f + (progress - 0.5f) * transformSizeMultiplier)).toInt().coerceAtLeast(10)
                         tempText.setSpan(android.text.style.AbsoluteSizeSpan(newSize), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
 
@@ -3105,10 +3135,9 @@ class TextLayer(
         var x = 0f
         var y = 0f
         for (i in 0..charRows) {
+            val b_i = bernstein(charRows, i, v)
             for (j in 0..charCols) {
-                val b_i = bernstein(charRows, i, v)
-                val b_j = bernstein(charCols, j, u)
-                val basis = b_i * b_j
+                val basis = b_i * bernstein(charCols, j, u)
                 val idx = (i * (charCols + 1) + j) * 2
                 x += charMesh[idx] * basis
                 y += charMesh[idx + 1] * basis
@@ -3116,6 +3145,76 @@ class TextLayer(
         }
         outPoint[0] = x
         outPoint[1] = y
+    }
+
+    private fun evaluateCharacterBezierGrid(
+        charMesh: FloatArray,
+        charRows: Int,
+        charCols: Int,
+        meshW: Int,
+        meshH: Int,
+        charW: Float,
+        charH: Float,
+        pad: Float,
+        outVerts: FloatArray
+    ) {
+        val numRowCtrl = charRows + 1
+        val numColCtrl = charCols + 1
+        if (charMesh.size < numRowCtrl * numColCtrl * 2) return
+
+        val uSpan = (charW + pad * 2f) / charW
+        val uOff = pad / charW
+        val vSpan = (charH + pad * 2f) / charH
+        val vOff = pad / charH
+
+        val bu = FloatArray((meshW + 1) * numColCtrl)
+        for (colIdx in 0..meshW) {
+            val u = (colIdx.toFloat() / meshW) * uSpan - uOff
+            val base = colIdx * numColCtrl
+            for (j in 0..charCols) {
+                bu[base + j] = bernstein(charCols, j, u)
+            }
+        }
+
+        val bv = FloatArray((meshH + 1) * numRowCtrl)
+        for (rowIdx in 0..meshH) {
+            val v = (rowIdx.toFloat() / meshH) * vSpan - vOff
+            val base = rowIdx * numRowCtrl
+            for (i in 0..charRows) {
+                bv[base + i] = bernstein(charRows, i, v)
+            }
+        }
+
+        val rowX = FloatArray(numColCtrl)
+        val rowY = FloatArray(numColCtrl)
+        var outIdx = 0
+        for (rowIdx in 0..meshH) {
+            val vBase = rowIdx * numRowCtrl
+            for (j in 0..charCols) {
+                var rx = 0f
+                var ry = 0f
+                for (i in 0..charRows) {
+                    val b_i = bv[vBase + i]
+                    val mIdx = (i * numColCtrl + j) * 2
+                    rx += charMesh[mIdx] * b_i
+                    ry += charMesh[mIdx + 1] * b_i
+                }
+                rowX[j] = rx
+                rowY[j] = ry
+            }
+            for (colIdx in 0..meshW) {
+                val uBase = colIdx * numColCtrl
+                var x = 0f
+                var y = 0f
+                for (j in 0..charCols) {
+                    val b_j = bu[uBase + j]
+                    x += rowX[j] * b_j
+                    y += rowY[j] * b_j
+                }
+                outVerts[outIdx++] = x
+                outVerts[outIdx++] = y
+            }
+        }
     }
 
     override fun evaluateBezierSurface(u: Float, v: Float, outPoint: FloatArray) {
@@ -3140,10 +3239,9 @@ class TextLayer(
         var y = 0f
 
         for (i in 0..rows) {
+            val b_i = bernstein(rows, i, v)
             for (j in 0..cols) {
-                val b_i = bernstein(rows, i, v)
-                val b_j = bernstein(cols, j, u)
-                val basis = b_i * b_j
+                val basis = b_i * bernstein(cols, j, u)
                 val idx = (i * (cols + 1) + j) * 2
                 x += mesh[idx] * basis
                 y += mesh[idx + 1] * basis
@@ -3158,35 +3256,128 @@ class TextLayer(
         for (k in 1..i) {
             coeff = coeff * (n - k + 1) / k
         }
-        return coeff * Math.pow(t.toDouble(), i.toDouble()).toFloat() * Math.pow((1f - t).toDouble(), (n - i).toDouble()).toFloat()
+        var powT = 1f
+        for (k in 0 until i) powT *= t
+        val oneMinusT = 1f - t
+        var powOneMinusT = 1f
+        for (k in 0 until (n - i)) powOneMinusT *= oneMinusT
+        return coeff * powT * powOneMinusT
     }
 
     override fun updateDenseWarpMesh() {
-        if (warpMesh == null) return
-        val denseCols = 20
-        val denseRows = 20
-        val size = (denseCols + 1) * (denseRows + 1) * 2
-        if (denseRenderMesh == null || denseRenderMesh!!.size != size) {
-            denseRenderMesh = FloatArray(size)
-        }
-        val outPoint = FloatArray(2)
-        var idx = 0
-        for (i in 0..denseRows) {
-            val v = i.toFloat() / denseRows
-            for (j in 0..denseCols) {
-                val u = j.toFloat() / denseCols
-                evaluateBezierSurface(u, v, outPoint)
-                denseRenderMesh!![idx++] = outPoint[0]
-                denseRenderMesh!![idx++] = outPoint[1]
+        // TextLayer evaluates warp meshes on demand during rendering; denseRenderMesh is unused.
+    }
+
+    private fun getOrCreateCharLayout(
+        i: Int,
+        char: Char,
+        layout: StaticLayout,
+        layoutSpanned: android.text.Spanned,
+        line: Int,
+        yTop: Float
+    ): CachedCharLayout {
+        charLayoutCache[i]?.let { return it }
+
+        val charSb = SpannableStringBuilder(char.toString())
+        val spans = layoutSpanned.getSpans(i, i + 1, Any::class.java)
+        var shiftX = 0f
+        var shiftY = 0f
+        for (span in spans) {
+            val start = layoutSpanned.getSpanStart(span)
+            val end = layoutSpanned.getSpanEnd(span)
+            if (i in start until end) {
+                when (span) {
+                    is com.astral.typer.utils.BaselineShiftSpan -> {
+                        shiftY += span.shiftY
+                    }
+                    is com.astral.typer.utils.PositionShiftSpan -> {
+                        shiftX += span.shiftX
+                        shiftY += span.shiftY
+                    }
+                    is android.text.style.ForegroundColorSpan -> {
+                        charSb.setSpan(android.text.style.ForegroundColorSpan(span.foregroundColor), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is android.text.style.BackgroundColorSpan -> {
+                        charSb.setSpan(android.text.style.BackgroundColorSpan(span.backgroundColor), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is android.text.style.StyleSpan -> {
+                        charSb.setSpan(android.text.style.StyleSpan(span.style), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is android.text.style.UnderlineSpan -> {
+                        charSb.setSpan(android.text.style.UnderlineSpan(), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is android.text.style.StrikethroughSpan -> {
+                        charSb.setSpan(android.text.style.StrikethroughSpan(), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is CustomTypefaceSpan -> {
+                        charSb.setSpan(CustomTypefaceSpan(span.typeface, span.fontPath ?: ""), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is android.text.style.AbsoluteSizeSpan -> {
+                        charSb.setSpan(android.text.style.AbsoluteSizeSpan(span.size), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is LetterSpacingSpan -> {
+                        charSb.setSpan(LetterSpacingSpan(span.spacing), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    is StrokeSpan -> {
+                        charSb.setSpan(StrokeSpan(span.strokeColor, span.strokeWidth), 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
             }
         }
+
+        val charPaint = TextPaint(textPaint)
+        charPaint.textSize = fontSize
+        charPaint.color = color
+        charPaint.typeface = typeface
+        charPaint.alpha = 255
+        charPaint.letterSpacing = letterSpacing
+
+        val charLayoutWidth = Math.ceil(StaticLayout.getDesiredWidth(charSb, charPaint).toDouble()).toFloat().coerceAtLeast(5f)
+        val charLayout = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            StaticLayout.Builder.obtain(charSb, 0, charSb.length, charPaint, (charLayoutWidth + 10).toInt())
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(0f, 1.0f)
+                .build()
+        } else {
+            StaticLayout(charSb, charPaint, (charLayoutWidth + 10).toInt(), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0f, false)
+        }
+
+        val lineBaseline = layout.getLineBaseline(line).toFloat()
+        val charBaseline = charLayout.getLineBaseline(0).toFloat()
+        val entry = CachedCharLayout(
+            layout = charLayout,
+            offsetX = shiftX,
+            offsetY = (lineBaseline - yTop) - charBaseline + shiftY
+        )
+        charLayoutCache[i] = entry
+        return entry
     }
 
     private fun drawCharacterByCharacter(canvas: Canvas, layout: StaticLayout, w: Float, h: Float, ch: Float, qualityScale: Float, skipEffects: Boolean = false, viewScale: Float = 1.0f) {
         val fullText = text.toString()
         val pad = calculatePadding()
+        val layoutSpanned = layout.text as? android.text.Spanned ?: text
+        val baseW = getBaseWidth()
+        val baseH = getBaseHeight()
 
-        ensureLayout()
+        val cleanHashNoSkip = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects = false, viewScale = viewScale)
+        val cleanHash = if (skipEffects) calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects = true, viewScale = viewScale) else cleanHashNoSkip
+        if (charLayoutCacheKey != cleanHashNoSkip) {
+            charLayoutCache.clear()
+            charLayoutCacheKey = cleanHashNoSkip
+        }
+
+        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+        val strokeAlphaFilter = android.graphics.ColorMatrixColorFilter(
+            android.graphics.ColorMatrix(floatArrayOf(
+                1f, 0f, 0f, 0f, 0f,
+                0f, 1f, 0f, 0f, 0f,
+                0f, 0f, 1f, 0f, 0f,
+                0f, 0f, 0f, 100f, -250f
+            ))
+        )
+        val charWarpedBounds = RectF()
+        val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && isDrawingStrokePass
 
         for (i in 0 until fullText.length) {
             val char = fullText[i]
@@ -3204,52 +3395,8 @@ class TextLayer(
             val charW = (right - left).coerceAtLeast(5f)
             val charH = (yBottom - yTop).coerceAtLeast(5f)
 
-            // Extract single-character text content along with all spans that apply to index i
-            val charSb = SpannableStringBuilder(char.toString())
-            val spans = text.getSpans(i, i + 1, Any::class.java)
-            for (span in spans) {
-                val start = text.getSpanStart(span)
-                val end = text.getSpanEnd(span)
-                if (i in start until end) {
-                    val copiedSpan = when (span) {
-                        is android.text.style.ForegroundColorSpan -> android.text.style.ForegroundColorSpan(span.foregroundColor)
-                        is android.text.style.BackgroundColorSpan -> android.text.style.BackgroundColorSpan(span.backgroundColor)
-                        is android.text.style.StyleSpan -> android.text.style.StyleSpan(span.style)
-                        is android.text.style.UnderlineSpan -> android.text.style.UnderlineSpan()
-                        is android.text.style.StrikethroughSpan -> android.text.style.StrikethroughSpan()
-                        is CustomTypefaceSpan -> CustomTypefaceSpan(span.typeface, span.fontPath ?: "")
-                        is android.text.style.AbsoluteSizeSpan -> android.text.style.AbsoluteSizeSpan(span.size)
-                        is LetterSpacingSpan -> LetterSpacingSpan(span.spacing)
-                        is StrokeSpan -> StrokeSpan(span.strokeColor, span.strokeWidth)
-                        else -> null
-                    }
-                    if (copiedSpan != null) {
-                        charSb.setSpan(copiedSpan, 0, 1, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                }
-            }
-
-            // Create temporary layout for just this character
-            val charPaint = TextPaint(textPaint)
-            charPaint.textSize = fontSize
-            charPaint.color = color
-            charPaint.typeface = typeface
-            charPaint.alpha = 255
-            charPaint.letterSpacing = letterSpacing
-
-            val charLayoutWidth = Math.ceil(StaticLayout.getDesiredWidth(charSb, charPaint).toDouble()).toFloat().coerceAtLeast(5f)
-            val charLayout = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                StaticLayout.Builder.obtain(charSb, 0, charSb.length, charPaint, (charLayoutWidth + 10).toInt())
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                    .setLineSpacing(0f, 1.0f)
-                    .build()
-            } else {
-                StaticLayout(charSb, charPaint, (charLayoutWidth + 10).toInt(), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0f, false)
-            }
-
             val mesh = letterWarpMeshes[i]
-            if (mesh != null) {
-                val charWarpedBounds = RectF()
+            if (mesh != null && mesh.size >= 2) {
                 for (idx in 0 until (mesh.size / 2)) {
                     val mx = mesh[idx * 2]
                     val my = mesh[idx * 2 + 1]
@@ -3263,64 +3410,100 @@ class TextLayer(
 
                 val targetBmpW = ceil(charWarpedBounds.width() * qualityScale).toInt()
                 val targetBmpH = ceil(charWarpedBounds.height() * qualityScale).toInt()
-
                 val bmpW = ceil((charW + pad * 2) * qualityScale).toInt()
                 val bmpH = ceil((charH + pad * 2) * qualityScale).toInt()
 
                 if (bmpW > 0 && bmpH > 0 && targetBmpW > 0 && targetBmpH > 0) {
-                    val tempBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                    val tempCanvas = Canvas(tempBmp)
-                    tempCanvas.scale(qualityScale, qualityScale)
-
-                    tempCanvas.save()
-                    tempCanvas.translate(pad, pad)
-                    drawContent(tempCanvas, charLayout, charW, charH, left, yTop, isCharByChar = true, skipEffects = skipEffects)
-                    tempCanvas.restore()
-
-                    val meshW = 20
-                    val meshH = 20
-                    val paddedVerts = FloatArray((meshW + 1) * (meshH + 1) * 2)
-                    val outPoint = FloatArray(2)
-                    var idx = 0
-
-                    for (rowIdx in 0..meshH) {
-                        val v = (rowIdx.toFloat() / meshH) * ((charH + pad * 2) / charH) - (pad / charH)
-                        for (colIdx in 0..meshW) {
-                            val u = (colIdx.toFloat() / meshW) * ((charW + pad * 2) / charW) - (pad / charW)
-                            evaluateBezierSurfaceForCharacter(i, u, v, outPoint)
-                            paddedVerts[idx++] = outPoint[0]
-                            paddedVerts[idx++] = outPoint[1]
-                        }
+                    // Translation-invariant mesh hash: translating the character (dragging)
+                    // preserves morphedCharBmpCache and stroke caches with zero recomputation!
+                    val originX = charWarpedBounds.left
+                    val originY = charWarpedBounds.top
+                    var relMeshHash = 1
+                    for (idx in 0 until (mesh.size / 2)) {
+                        relMeshHash = 31 * relMeshHash + Math.round((mesh[idx * 2] - originX) * 10f)
+                        relMeshHash = 31 * relMeshHash + Math.round((mesh[idx * 2 + 1] - originY) * 10f)
                     }
 
-                    val cleanHash = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects, viewScale = viewScale)
-                    val charHash = listOf(cleanHash, i, charW, charH, mesh.contentHashCode(), qualityScale).hashCode()
-                    if (morphedCharBmpCache[i] == null || morphedCharBmpCache[i]!!.isRecycled || morphedCharBmpCache[i]!!.width != targetBmpW || morphedCharBmpCache[i]!!.height != targetBmpH || morphedCharBmpHash[i] != charHash) {
+                    val charHashNoSkip = listOf(cleanHashNoSkip, i, charW, charH, relMeshHash, qualityScale).hashCode()
+                    val charHash = if (skipEffects) listOf(cleanHash, i, charW, charH, relMeshHash, qualityScale).hashCode() else charHashNoSkip
+
+                    val cachedMorphed = morphedCharBmpCache[i]
+                    val cachedMorphedHash = morphedCharBmpHash[i]
+                    val isMorphedCacheHit = cachedMorphed != null && !cachedMorphed.isRecycled &&
+                        cachedMorphed.width == targetBmpW && cachedMorphed.height == targetBmpH &&
+                        (cachedMorphedHash == charHashNoSkip || cachedMorphedHash == charHash)
+
+                    if (!isMorphedCacheHit) {
+                        // Obtain or build cached unwarped source bitmap for this character
+                        val unwarpedHashNoSkip = listOf(cleanHashNoSkip, i, charW, charH, qualityScale).hashCode()
+                        val unwarpedHash = if (skipEffects) listOf(cleanHash, i, charW, charH, qualityScale).hashCode() else unwarpedHashNoSkip
+                        var srcBmp = unwarpedCharBmpCache[i]
+                        val srcHash = unwarpedCharBmpHash[i]
+                        val isUnwarpedHit = srcBmp != null && !srcBmp.isRecycled &&
+                            srcBmp.width == bmpW && srcBmp.height == bmpH &&
+                            (srcHash == unwarpedHashNoSkip || srcHash == unwarpedHash)
+
+                        if (!isUnwarpedHit) {
+                            srcBmp?.recycle()
+                            val charEntry = getOrCreateCharLayout(i, char, layout, layoutSpanned, line, yTop)
+                            val newSrcBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                            val tempCanvas = Canvas(newSrcBmp)
+                            tempCanvas.scale(qualityScale, qualityScale)
+                            tempCanvas.save()
+                            tempCanvas.translate(pad + charEntry.offsetX, pad + charEntry.offsetY)
+                            drawContent(tempCanvas, charEntry.layout, charW, charH, left + charEntry.offsetX, yTop + charEntry.offsetY, isCharByChar = true, skipEffects = skipEffects)
+                            tempCanvas.restore()
+                            unwarpedCharBmpCache[i] = newSrcBmp
+                            unwarpedCharBmpHash[i] = if (skipEffects) unwarpedHash else unwarpedHashNoSkip
+                            srcBmp = newSrcBmp
+                        }
+
+                        val charRows = letterWarpRows[i] ?: 2
+                        val charCols = letterWarpCols[i] ?: 2
+
+                        // Fast interactive path while dragging mesh points: draw warped mesh directly
+                        // to canvas without allocating/recycling morphedBmp or running CPU blur strokes.
+                        if (skipEffects) {
+                            val fastMeshW = 12
+                            val fastMeshH = 12
+                            val fastVerts = FloatArray((fastMeshW + 1) * (fastMeshH + 1) * 2)
+                            evaluateCharacterBezierGrid(mesh, charRows, charCols, fastMeshW, fastMeshH, charW, charH, pad, fastVerts)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                canvas.drawBitmapMesh(srcBmp!!, fastMeshW, fastMeshH, fastVerts, 0, null, 0, drawPaint)
+                            } else {
+                                canvas.drawBitmapMesh(srcBmp!!, fastMeshW, fastMeshH, fastVerts, 0, null, 0, null)
+                            }
+                            continue
+                        }
+
+                        val meshW = 20
+                        val meshH = 20
+                        val paddedVerts = FloatArray((meshW + 1) * (meshH + 1) * 2)
+                        evaluateCharacterBezierGrid(mesh, charRows, charCols, meshW, meshH, charW, charH, pad, paddedVerts)
+
                         morphedCharBmpCache[i]?.recycle()
                         val morphedBmp = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
                         val morphedCanvas = Canvas(morphedBmp)
                         morphedCanvas.scale(qualityScale, qualityScale)
                         morphedCanvas.translate(-charWarpedBounds.left, -charWarpedBounds.top)
-                        val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                            morphedCanvas.drawBitmapMesh(tempBmp, meshW, meshH, paddedVerts, 0, null, 0, tempPaint)
+                            morphedCanvas.drawBitmapMesh(srcBmp!!, meshW, meshH, paddedVerts, 0, null, 0, drawPaint)
                         } else {
-                            morphedCanvas.drawBitmapMesh(tempBmp, meshW, meshH, paddedVerts, 0, null, 0, null)
+                            morphedCanvas.drawBitmapMesh(srcBmp!!, meshW, meshH, paddedVerts, 0, null, 0, null)
                         }
                         morphedCharBmpCache[i] = morphedBmp
-                        morphedCharBmpHash[i] = charHash
+                        morphedCharBmpHash[i] = charHashNoSkip
                     }
 
                     val morphedBmp = morphedCharBmpCache[i]!!
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+                    val effectiveCharHash = morphedCharBmpHash[i] ?: charHashNoSkip
 
-                    val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && isDrawingStrokePass
                     if (hasStrokes) {
-                    val holeLayerId = canvas.saveLayer(null, null)
+                        val holeLayerId = canvas.saveLayer(null, null)
                         // 3rd stroke
                         if (tripleStrokeWidthToUse > 0f && doubleStrokeWidthToUse > 0f) {
                             val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2) * qualityScale
-                            val stroke3Hash = listOf(charHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse, tripleStrokeColor, isGradient, isGradientStroke3).hashCode()
+                            val stroke3Hash = listOf(effectiveCharHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse, tripleStrokeColor, isGradient, isGradientStroke3).hashCode()
                             if (stroke3CharBmpCache[i] == null || stroke3CharBmpCache[i]!!.isRecycled || stroke3CharBmpHash[i] != stroke3Hash) {
                                 stroke3CharBmpCache[i]?.recycle()
                                 val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -3349,13 +3532,7 @@ class TextLayer(
                                         this.shader = null
                                         color = tripleStrokeColor
                                     }
-                                    val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                        1f, 0f, 0f, 0f, 0f,
-                                        0f, 1f, 0f, 0f, 0f,
-                                        0f, 0f, 1f, 0f, 0f,
-                                        0f, 0f, 0f, 100f, -250f
-                                    ))
-                                    colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                                    colorFilter = strokeAlphaFilter
                                 }
                                 canvas.save()
                                 canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -3367,7 +3544,7 @@ class TextLayer(
                         // 2nd stroke
                         if (doubleStrokeWidthToUse > 0f) {
                             val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2) * qualityScale
-                            val stroke2Hash = listOf(charHash, strokeWidthToUse, doubleStrokeWidthToUse, doubleStrokeColor, isGradient, isGradientStroke2).hashCode()
+                            val stroke2Hash = listOf(effectiveCharHash, strokeWidthToUse, doubleStrokeWidthToUse, doubleStrokeColor, isGradient, isGradientStroke2).hashCode()
                             if (stroke2CharBmpCache[i] == null || stroke2CharBmpCache[i]!!.isRecycled || stroke2CharBmpHash[i] != stroke2Hash) {
                                 stroke2CharBmpCache[i]?.recycle()
                                 val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -3396,13 +3573,7 @@ class TextLayer(
                                         this.shader = null
                                         color = doubleStrokeColor
                                     }
-                                    val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                        1f, 0f, 0f, 0f, 0f,
-                                        0f, 1f, 0f, 0f, 0f,
-                                        0f, 0f, 1f, 0f, 0f,
-                                        0f, 0f, 0f, 100f, -250f
-                                    ))
-                                    colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                                    colorFilter = strokeAlphaFilter
                                 }
                                 canvas.save()
                                 canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -3414,7 +3585,7 @@ class TextLayer(
                         // 1st stroke
                         if (strokeWidthToUse > 0f) {
                             val radius = strokeWidthToUse * qualityScale
-                            val stroke1Hash = listOf(charHash, strokeWidthToUse, strokeColor, isGradient, isGradientStroke1).hashCode()
+                            val stroke1Hash = listOf(effectiveCharHash, strokeWidthToUse, strokeColor, isGradient, isGradientStroke1).hashCode()
                             if (stroke1CharBmpCache[i] == null || stroke1CharBmpCache[i]!!.isRecycled || stroke1CharBmpHash[i] != stroke1Hash) {
                                 stroke1CharBmpCache[i]?.recycle()
                                 val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -3443,13 +3614,7 @@ class TextLayer(
                                         this.shader = null
                                         color = strokeColor
                                     }
-                                    val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                        1f, 0f, 0f, 0f, 0f,
-                                        0f, 1f, 0f, 0f, 0f,
-                                        0f, 0f, 1f, 0f, 0f,
-                                        0f, 0f, 0f, 100f, -250f
-                                    ))
-                                    colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                                    colorFilter = strokeAlphaFilter
                                 }
                                 canvas.save()
                                 canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -3457,29 +3622,29 @@ class TextLayer(
                                 canvas.restore()
                             }
                         }
-                    // Punch hole (only punch hole if fill color is not fully transparent, or if gradient is enabled)
-                    val fillAlpha = if (isGradient) 255 else android.graphics.Color.alpha(color)
-                    if (fillAlpha > 0) {
-                        val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            isFilterBitmap = true
-                            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
-                            val maxAlpha = fillAlpha.toFloat().coerceAtLeast(1f)
-                            val alphaMultiplier = 255f / maxAlpha
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, alphaMultiplier, 0f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                        // Punch hole (only punch hole if fill color is not fully transparent, or if gradient is enabled)
+                        val fillAlpha = if (isGradient) 255 else android.graphics.Color.alpha(color)
+                        if (fillAlpha > 0) {
+                            val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                isFilterBitmap = true
+                                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+                                val maxAlpha = fillAlpha.toFloat().coerceAtLeast(1f)
+                                val alphaMultiplier = 255f / maxAlpha
+                                val cm = android.graphics.ColorMatrix(floatArrayOf(
+                                    1f, 0f, 0f, 0f, 0f,
+                                    0f, 1f, 0f, 0f, 0f,
+                                    0f, 0f, 1f, 0f, 0f,
+                                    0f, 0f, 0f, alphaMultiplier, 0f
+                                ))
+                                colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                            }
+                            canvas.save()
+                            canvas.scale(1f / qualityScale, 1f / qualityScale)
+                            canvas.drawBitmap(morphedBmp, charWarpedBounds.left * qualityScale, charWarpedBounds.top * qualityScale, erasePaint)
+                            canvas.restore()
                         }
-                        canvas.save()
-                        canvas.scale(1f / qualityScale, 1f / qualityScale)
-                        canvas.drawBitmap(morphedBmp, charWarpedBounds.left * qualityScale, charWarpedBounds.top * qualityScale, erasePaint)
-                        canvas.restore()
-                    }
-                    canvas.restoreToCount(holeLayerId)
-                } else {
+                        canvas.restoreToCount(holeLayerId)
+                    } else {
                         stroke1CharBmpCache[i]?.recycle(); stroke1CharBmpCache.remove(i); stroke1CharBmpHash.remove(i); stroke1CharOffset.remove(i)
                         stroke2CharBmpCache[i]?.recycle(); stroke2CharBmpCache.remove(i); stroke2CharBmpHash.remove(i); stroke2CharOffset.remove(i)
                         stroke3CharBmpCache[i]?.recycle(); stroke3CharBmpCache.remove(i); stroke3CharBmpHash.remove(i); stroke3CharOffset.remove(i)
@@ -3487,20 +3652,17 @@ class TextLayer(
 
                     canvas.save()
                     canvas.scale(1f / qualityScale, 1f / qualityScale)
-                    canvas.drawBitmap(morphedBmp, charWarpedBounds.left * qualityScale, charWarpedBounds.top * qualityScale, paint)
+                    canvas.drawBitmap(morphedBmp, charWarpedBounds.left * qualityScale, charWarpedBounds.top * qualityScale, drawPaint)
                     canvas.restore()
-
-                    tempBmp.recycle()
                 }
             } else {
-                val baseW = getBaseWidth()
-                val baseH = getBaseHeight()
+                val charEntry = getOrCreateCharLayout(i, char, layout, layoutSpanned, line, yTop)
                 canvas.save()
-                canvas.translate(-baseW / 2f + left, -baseH / 2f + yTop)
+                canvas.translate(-baseW / 2f + left + charEntry.offsetX, -baseH / 2f + yTop + charEntry.offsetY)
                 val prevPass = isDrawingStrokePass
                 isDrawingStrokePass = false
                 try {
-                    drawContent(canvas, charLayout, charW, charH, left, yTop, isCharByChar = true, skipEffects = skipEffects, viewScale = viewScale)
+                    drawContent(canvas, charEntry.layout, charW, charH, left + charEntry.offsetX, yTop + charEntry.offsetY, isCharByChar = true, skipEffects = skipEffects, viewScale = viewScale)
                 } finally {
                     isDrawingStrokePass = prevPass
                 }
