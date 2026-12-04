@@ -3657,63 +3657,119 @@ class AstralCanvasView @JvmOverloads constructor(
     }
 
     /**
-     * Scales the current background tiles directly into a new bitmap of size [newWidth] x [newHeight].
-     * Returns null if there are no background tiles (solid/transparent canvas) or on OOM.
+     * Scales the current background tiles directly into a new tiled list of size [newWidth] x [newHeight],
+     * avoiding a single giant bitmap allocation so arbitrarily large canvases resize cleanly without OOM.
+     * Returns null if there are no background tiles (solid/transparent canvas).
      * Safe to run on a background thread.
      */
-    fun createResizedBackgroundBitmap(newWidth: Int, newHeight: Int): android.graphics.Bitmap? {
+    fun createResizedBackgroundTiles(newWidth: Int, newHeight: Int): Pair<List<ImageTile>, android.graphics.Bitmap?>? {
         if (backgroundTiles.isEmpty() || newWidth <= 0 || newHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0) {
             return null
         }
         val oldW = canvasWidth.toFloat()
         val oldH = canvasHeight.toFloat()
+        val scaleX = newWidth.toFloat() / oldW
+        val scaleY = newHeight.toFloat() / oldH
         val tilesSnapshot = backgroundTiles.toList()
 
-        val bitmap = try {
-            android.graphics.Bitmap.createBitmap(newWidth, newHeight, android.graphics.Bitmap.Config.ARGB_8888)
-        } catch (_: OutOfMemoryError) {
-            System.gc()
-            try {
-                android.graphics.Bitmap.createBitmap(newWidth, newHeight, android.graphics.Bitmap.Config.RGB_565)
-            } catch (_: OutOfMemoryError) {
-                return null
-            }
-        }
-
-        val c = Canvas(bitmap)
         val bgPaint = Paint().apply {
             color = canvasColor
             style = Paint.Style.FILL
         }
-        c.drawRect(0f, 0f, newWidth.toFloat(), newHeight.toFloat(), bgPaint)
-
-        c.save()
-        c.scale(newWidth.toFloat() / oldW, newHeight.toFloat() / oldH)
         val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        for (tile in tilesSnapshot) {
-            if (!tile.bitmap.isRecycled) {
-                c.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, drawPaint)
+
+        val newTiles = mutableListOf<ImageTile>()
+        val srcQueryRect = RectF()
+        for (y in 0 until newHeight step TILE_SIZE) {
+            for (x in 0 until newWidth step TILE_SIZE) {
+                val tileW = min(TILE_SIZE, newWidth - x)
+                val tileH = min(TILE_SIZE, newHeight - y)
+                val tileBmp = try {
+                    android.graphics.Bitmap.createBitmap(tileW, tileH, android.graphics.Bitmap.Config.ARGB_8888)
+                } catch (_: OutOfMemoryError) {
+                    System.gc()
+                    android.graphics.Bitmap.createBitmap(tileW, tileH, android.graphics.Bitmap.Config.RGB_565)
+                }
+
+                val c = Canvas(tileBmp)
+                c.drawRect(0f, 0f, tileW.toFloat(), tileH.toFloat(), bgPaint)
+
+                // Map tile bounds back to source coordinates (with 2px margin for bilinear filtering)
+                srcQueryRect.set(
+                    (x - 2f) / scaleX,
+                    (y - 2f) / scaleY,
+                    (x + tileW + 2f) / scaleX,
+                    (y + tileH + 2f) / scaleY
+                )
+
+                c.save()
+                c.translate(-x.toFloat(), -y.toFloat())
+                c.scale(scaleX, scaleY)
+                for (srcTile in tilesSnapshot) {
+                    if (!srcTile.bitmap.isRecycled && RectF.intersects(srcTile.rect, srcQueryRect)) {
+                        c.drawBitmap(srcTile.bitmap, srcTile.rect.left, srcTile.rect.top, drawPaint)
+                    }
+                }
+                c.restore()
+
+                newTiles.add(ImageTile(tileBmp, RectF(x.toFloat(), y.toFloat(), (x + tileW).toFloat(), (y + tileH).toFloat())))
             }
         }
-        c.restore()
-        return bitmap
+
+        // Build low-res overview bitmap directly from newTiles when tile count is large
+        var overviewBmp: android.graphics.Bitmap? = null
+        if (newTiles.size >= OVERVIEW_MIN_TILES) {
+            val maxDim = max(newWidth, newHeight)
+            if (maxDim > 0) {
+                val ovScale = min(0.25f, OVERVIEW_MAX_DIM.toFloat() / maxDim.toFloat())
+                val ovW = (newWidth * ovScale).roundToInt().coerceAtLeast(1)
+                val ovH = (newHeight * ovScale).roundToInt().coerceAtLeast(1)
+                try {
+                    val ov = android.graphics.Bitmap.createBitmap(ovW, ovH, android.graphics.Bitmap.Config.ARGB_8888)
+                    val ovCanvas = Canvas(ov)
+                    ovCanvas.drawRect(0f, 0f, ovW.toFloat(), ovH.toFloat(), bgPaint)
+                    ovCanvas.scale(ovW.toFloat() / newWidth.toFloat(), ovH.toFloat() / newHeight.toFloat())
+                    for (t in newTiles) {
+                        ovCanvas.drawBitmap(t.bitmap, t.rect.left, t.rect.top, drawPaint)
+                    }
+                    overviewBmp = ov
+                } catch (_: OutOfMemoryError) {
+                    overviewBmp = null
+                }
+            }
+        }
+
+        return Pair(newTiles, overviewBmp)
     }
 
     /**
-     * Applies a canvas resize on the main thread, updating both background tiles and canvas dimensions.
+     * Applies a canvas resize on the main thread, updating background tiles, overview, and canvas dimensions.
      */
-    fun applyResizedCanvas(resizedBitmap: android.graphics.Bitmap?, newWidth: Int, newHeight: Int) {
-        if (resizedBitmap != null) {
-            setBackgroundImage(resizedBitmap, resizeCanvas = true)
-            resizedBitmap.recycle()
-        } else {
-            canvasWidth = newWidth
-            canvasHeight = newHeight
-            backgroundRect.set(0f, 0f, newWidth.toFloat(), newHeight.toFloat())
-            isBackgroundModified = true
-            post { centerCanvas() }
-            invalidate()
+    fun applyResizedCanvasTiles(resized: Pair<List<ImageTile>, android.graphics.Bitmap?>?, newWidth: Int, newHeight: Int) {
+        if (resized != null) {
+            for (tile in backgroundTiles) {
+                tile.bitmap.recycle()
+            }
+            backgroundTiles.clear()
+            backgroundTiles.addAll(resized.first)
+
+            backgroundOverviewBitmap?.let {
+                if (!it.isRecycled) it.recycle()
+            }
+            backgroundOverviewBitmap = resized.second
+            backgroundOverviewScale = if (resized.second != null && newWidth > 0) {
+                resized.second!!.width.toFloat() / newWidth.toFloat()
+            } else {
+                1f
+            }
         }
+
+        canvasWidth = newWidth
+        canvasHeight = newHeight
+        backgroundRect.set(0f, 0f, newWidth.toFloat(), newHeight.toFloat())
+        isBackgroundModified = true
+        post { centerCanvas() }
+        invalidate()
     }
 
     private fun renderToBitmapHardware(scale: Float = 1f): android.graphics.Bitmap? {

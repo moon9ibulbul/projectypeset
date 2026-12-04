@@ -5181,10 +5181,6 @@ class EditorActivity : AppCompatActivity() {
                 Toast.makeText(this, "Width dan Height harus lebih dari 0", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (newW > 16384 || newH > 16384) {
-                Toast.makeText(this, "Ukuran maksimum adalah 16384 px", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
             if (newW == currentW && newH == currentH) {
                 dialog.dismiss()
                 return@setOnClickListener
@@ -5200,9 +5196,9 @@ class EditorActivity : AppCompatActivity() {
         binding.loadingOverlay.visibility = View.VISIBLE
         lifecycleScope.launch(Dispatchers.Default) {
             try {
-                val resizedBitmap = canvasView.createResizedBackgroundBitmap(newWidth, newHeight)
+                val resizedTiles = canvasView.createResizedBackgroundTiles(newWidth, newHeight)
                 withContext(Dispatchers.Main) {
-                    canvasView.applyResizedCanvas(resizedBitmap, newWidth, newHeight)
+                    canvasView.applyResizedCanvasTiles(resizedTiles, newWidth, newHeight)
                     Toast.makeText(this@EditorActivity, "Canvas resized to ${newWidth} × ${newHeight}", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
