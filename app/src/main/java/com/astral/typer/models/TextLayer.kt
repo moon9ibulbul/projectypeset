@@ -4357,8 +4357,8 @@ class TextLayer(
             val extraShadowThickness = if (isDrawingShadowPass && shadowThickness > 0f) shadowThickness else 0f
 
             // 0. Triple Stroke
-            if (!isDrawingClippingMask && !isDrawingStrokePass && tripleStrokeWidthToUse > 0f && doubleStrokeWidthToUse > 0f && strokeWidthToUse > 0f) {
-                val netStroke3 = strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2 + extraShadowThickness + weightPx
+            if (!isDrawingClippingMask && !isDrawingStrokePass && tripleStrokeWidth > 0f && doubleStrokeWidth > 0f && strokeWidth > 0f) {
+                val netStroke3 = strokeWidth + doubleStrokeWidth * 2 + tripleStrokeWidth * 2 + extraShadowThickness + weightPx
                 if (silhouetteColor != null) {
                     paint.shader = null
                     paint.color = modulateColor(silhouetteColor!!, ignoreOriginalAlpha = isDrawingShadowPass)
@@ -4380,8 +4380,8 @@ class TextLayer(
             }
 
             // 1. Double Stroke
-            if (!isDrawingClippingMask && !isDrawingStrokePass && doubleStrokeWidthToUse > 0f && strokeWidthToUse > 0f) {
-                val netStroke2 = strokeWidthToUse + doubleStrokeWidthToUse * 2 + extraShadowThickness + weightPx
+            if (!isDrawingClippingMask && !isDrawingStrokePass && doubleStrokeWidth > 0f && strokeWidth > 0f) {
+                val netStroke2 = strokeWidth + doubleStrokeWidth * 2 + extraShadowThickness + weightPx
                 if (silhouetteColor != null) {
                     paint.shader = null
                     paint.color = modulateColor(silhouetteColor!!, ignoreOriginalAlpha = isDrawingShadowPass)
@@ -4407,9 +4407,9 @@ class TextLayer(
                 it.getSpans(0, it.length, StrokeSpan::class.java).isNotEmpty()
             } ?: false
 
-            if (!isDrawingClippingMask && !isDrawingStrokePass && (strokeWidthToUse > 0f || hasStrokeSpans)) {
-                val netStroke1 = strokeWidthToUse + extraShadowThickness + weightPx
-                if (strokeWidthToUse == 0f && hasStrokeSpans) {
+            if (!isDrawingClippingMask && !isDrawingStrokePass && (strokeWidth > 0f || hasStrokeSpans)) {
+                val netStroke1 = strokeWidth + extraShadowThickness + weightPx
+                if (strokeWidth == 0f && hasStrokeSpans) {
                     paint.shader = null
                     paint.color = Color.TRANSPARENT
                 } else if (silhouetteColor != null) {
@@ -4443,7 +4443,7 @@ class TextLayer(
                         StrokeSpan.overrideColor = null
                     }
                     StrokeSpan.extraWidth = extraShadowThickness + weightPx
-                    if (strokeWidthToUse == 0f && hasStrokeSpans) {
+                    if (strokeWidth == 0f && hasStrokeSpans) {
                         paint.style = Paint.Style.STROKE
                         paint.strokeWidth = 0f
                         drawLayoutSafe(targetCanvas, true, suppressFg = true)

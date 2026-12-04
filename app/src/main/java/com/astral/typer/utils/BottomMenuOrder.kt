@@ -24,7 +24,6 @@ object BottomMenuOrder {
         Entry("color", R.id.btnPropColor, "Color"),
         Entry("spacing", R.id.btnPropSpacing, "Spacing"),
         Entry("stroke", R.id.btnPropStroke, "Stroke"),
-        Entry("double_stroke", R.id.btnPropDoubleStroke, "Double Stroke"),
         Entry("shadow", R.id.btnPropShadow, "Shadow"),
         Entry("gradation", R.id.btnPropGradation, "Gradation"),
         Entry("effect", R.id.btnPropEffect, "Effect"),
