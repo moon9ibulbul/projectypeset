@@ -3841,7 +3841,14 @@ class AstralCanvasView @JvmOverloads constructor(
                 canvas.drawPath(gridPath, paint)
                 val handleRadius = 15f / (((abs(layer.scaleX) + abs(layer.scaleY))/2f) * viewScale)
                 handlePaint.color = Color.YELLOW
-                for (i in 0 until (mesh.size / 2)) canvas.drawCircle(mesh[i*2], mesh[i*2+1], handleRadius, handlePaint)
+                for (r in 0..rows) {
+                    val v = r.toFloat() / rows
+                    for (c in 0..cols) {
+                        val u = c.toFloat() / cols
+                        layer.evaluateBezierSurface(u, v, outPoint)
+                        canvas.drawCircle(outPoint[0], outPoint[1], handleRadius, handlePaint)
+                    }
+                }
             }
             canvas.restore()
             return
@@ -4645,13 +4652,24 @@ class AstralCanvasView @JvmOverloads constructor(
                     if (isWarpActive && (isWarpToolActive || isPerspectiveMode) && stylableLayer != null) {
                          val mesh = stylableLayer.warpMesh
                          if (mesh != null) {
+                             val rows = stylableLayer.warpRows
+                             val cols = stylableLayer.warpCols
                              val viewScale = getCurrentViewScale()
                              val avgScale = ((abs(layer.scaleX) + abs(layer.scaleY)) / 2f).coerceAtLeast(0.01f)
                              val hitRadius = 40f / (avgScale * viewScale)
+                             val outPoint = FloatArray(2)
                              var bestIdx = -1; var minD = Float.MAX_VALUE
-                             for (i in 0 until (mesh.size / 2)) {
-                                 val d = getDistance(lx, ly, mesh[i*2], mesh[i*2+1])
-                                 if (d < hitRadius && d < minD) { minD = d; bestIdx = i }
+                             for (r in 0..rows) {
+                                 val v = r.toFloat() / rows
+                                 for (c in 0..cols) {
+                                     val u = c.toFloat() / cols
+                                     layer.evaluateBezierSurface(u, v, outPoint)
+                                     val d = getDistance(lx, ly, outPoint[0], outPoint[1])
+                                     if (d < hitRadius && d < minD) {
+                                         minD = d
+                                         bestIdx = r * (cols + 1) + c
+                                     }
+                                 }
                              }
                              if (bestIdx != -1) {
                                  com.astral.typer.utils.UndoManager.saveState(layers)
@@ -4661,17 +4679,23 @@ class AstralCanvasView @JvmOverloads constructor(
                              }
 
                              // In Puppet Warp per-character mode, dragging is bound to the selected
-                             // character's own mesh bounding box rather than the whole layer's bounds.
+                             // character's own visual mesh bounding box rather than the whole layer's bounds.
                              if (isWarpToolActive && layer is TextLayer && layer.selectedWarpIndex != -1 && mesh.size >= 2) {
-                                 var minX = mesh[0]; var maxX = mesh[0]
-                                 var minY = mesh[1]; var maxY = mesh[1]
-                                 for (i in 1 until (mesh.size / 2)) {
-                                     val mx = mesh[i * 2]
-                                     val my = mesh[i * 2 + 1]
-                                     if (mx < minX) minX = mx
-                                     if (mx > maxX) maxX = mx
-                                     if (my < minY) minY = my
-                                     if (my > maxY) maxY = my
+                                 var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
+                                 var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+                                 val sampleSteps = 4
+                                 for (sr in 0..sampleSteps) {
+                                     val sv = sr.toFloat() / sampleSteps
+                                     for (sc in 0..sampleSteps) {
+                                         val su = sc.toFloat() / sampleSteps
+                                         layer.evaluateBezierSurface(su, sv, outPoint)
+                                         val mx = outPoint[0]
+                                         val my = outPoint[1]
+                                         if (mx < minX) minX = mx
+                                         if (mx > maxX) maxX = mx
+                                         if (my < minY) minY = my
+                                         if (my > maxY) maxY = my
+                                     }
                                  }
                                  val boxMargin = 24f / (avgScale * viewScale)
                                  if (lx >= minX - boxMargin && lx <= maxX + boxMargin &&
@@ -4905,7 +4929,36 @@ class AstralCanvasView @JvmOverloads constructor(
                                      }
                                  }
                              } else {
-                                 mesh[warpPointIndex*2] = localPoint[0]; mesh[warpPointIndex*2+1] = localPoint[1]
+                                 val rows = layer.warpRows
+                                 val cols = layer.warpCols
+                                 val pointCount = (rows + 1) * (cols + 1)
+                                 if (rows >= 1 && cols >= 1 && warpPointIndex in 0 until pointCount && mesh.size >= pointCount * 2) {
+                                     val r = warpPointIndex / (cols + 1)
+                                     val c = warpPointIndex % (cols + 1)
+                                     val u = c.toFloat() / cols
+                                     val v = r.toFloat() / rows
+                                     val currentPt = FloatArray(2)
+                                     layer.evaluateBezierSurface(u, v, currentPt)
+                                     var dx = localPoint[0] - currentPt[0]
+                                     var dy = localPoint[1] - currentPt[1]
+                                     if (layer is TextLayer && layer.selectedWarpIndex != -1) {
+                                         val mapped = FloatArray(2)
+                                         layer.mapLocalDeltaToCharWarpDelta(layer.selectedWarpIndex, u, v, dx, dy, mapped)
+                                         dx = mapped[0]
+                                         dy = mapped[1]
+                                     }
+                                     val weight = com.astral.typer.utils.BezierWarpHelper.controlPointWeightAtGridNode(rows, cols, r, c)
+                                     if (weight > 1e-6f) {
+                                         mesh[warpPointIndex * 2] += dx / weight
+                                         mesh[warpPointIndex * 2 + 1] += dy / weight
+                                     } else {
+                                         mesh[warpPointIndex * 2] = localPoint[0]
+                                         mesh[warpPointIndex * 2 + 1] = localPoint[1]
+                                     }
+                                 } else {
+                                     mesh[warpPointIndex * 2] = localPoint[0]
+                                     mesh[warpPointIndex * 2 + 1] = localPoint[1]
+                                 }
                              }
                              layer.updateDenseWarpMesh()
                              invalidate()

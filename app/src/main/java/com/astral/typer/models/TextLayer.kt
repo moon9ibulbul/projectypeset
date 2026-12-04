@@ -2961,31 +2961,30 @@ class TextLayer(
 
     fun initWarpMeshForTarget(targetIndex: Int, rows: Int, cols: Int, forceReset: Boolean = false) {
         val bounds = getWarpTargetBounds(targetIndex)
-        val count = (rows + 1) * (cols + 1)
-        val mesh = FloatArray(count * 2)
-        var index = 0
-        val oldSelectedWarpIndex = selectedWarpIndex
-        val hasOldMesh = !forceReset && (if (targetIndex == -1) _warpMesh != null else letterWarpMeshes[targetIndex] != null)
-        val outPoint = FloatArray(2)
+        val oldMesh = if (targetIndex == -1) _warpMesh else letterWarpMeshes[targetIndex]
+        val oldRows = if (targetIndex == -1) _warpRows else (letterWarpRows[targetIndex] ?: 2)
+        val oldCols = if (targetIndex == -1) _warpCols else (letterWarpCols[targetIndex] ?: 2)
+        val expectedOldSize = (oldRows + 1) * (oldCols + 1) * 2
+        val hasOldMesh = !forceReset && oldMesh != null && oldRows >= 1 && oldCols >= 1 && oldMesh.size >= expectedOldSize
 
-        for (r in 0..rows) {
-            val v = r / rows.toFloat()
-            for (c in 0..cols) {
-                val u = c / cols.toFloat()
-                if (hasOldMesh) {
-                    selectedWarpIndex = targetIndex
-                    evaluateBezierSurface(u, v, outPoint)
-                    mesh[index++] = outPoint[0]
-                    mesh[index++] = outPoint[1]
-                } else {
+        val mesh = if (hasOldMesh) {
+            com.astral.typer.utils.BezierWarpHelper.resampleBezierMesh(oldMesh!!, oldRows, oldCols, rows, cols)
+        } else {
+            val count = (rows + 1) * (cols + 1)
+            val fresh = FloatArray(count * 2)
+            var index = 0
+            for (r in 0..rows) {
+                val v = r / rows.toFloat()
+                for (c in 0..cols) {
+                    val u = c / cols.toFloat()
                     val y = bounds.top + (bounds.height() * v)
                     val x = bounds.left + (bounds.width() * u)
-                    mesh[index++] = x
-                    mesh[index++] = y
+                    fresh[index++] = x
+                    fresh[index++] = y
                 }
             }
+            fresh
         }
-        selectedWarpIndex = oldSelectedWarpIndex
 
         if (targetIndex == -1) {
             _warpMesh = mesh
@@ -3145,6 +3144,48 @@ class TextLayer(
         }
         outPoint[0] = x
         outPoint[1] = y
+    }
+
+    /**
+     * Maps a desired displacement (dx, dy) in final local layer space back to the corresponding
+     * displacement in un-main-warped character mesh space via the local Jacobian of _warpMesh.
+     */
+    fun mapLocalDeltaToCharWarpDelta(charIndex: Int, u: Float, v: Float, dx: Float, dy: Float, outDelta: FloatArray) {
+        if (_warpMesh == null) {
+            outDelta[0] = dx
+            outDelta[1] = dy
+            return
+        }
+        val w = getWidth()
+        val h = getHeight()
+        if (w <= 1e-4f || h <= 1e-4f) {
+            outDelta[0] = dx
+            outDelta[1] = dy
+            return
+        }
+        val charPt = FloatArray(2)
+        evaluateBezierSurfaceForCharacter(charIndex, u, v, charPt)
+        val nu = (charPt[0] + w / 2f) / w
+        val nv = (charPt[1] + h / 2f) / h
+        val f0 = FloatArray(2)
+        val fx = FloatArray(2)
+        val fy = FloatArray(2)
+        val eps = 1e-3f
+        evaluateFullLayerBezierSurface(nu, nv, f0)
+        evaluateFullLayerBezierSurface(nu + eps, nv, fx)
+        evaluateFullLayerBezierSurface(nu, nv + eps, fy)
+        val j00 = (fx[0] - f0[0]) / (eps * w)
+        val j10 = (fx[1] - f0[1]) / (eps * w)
+        val j01 = (fy[0] - f0[0]) / (eps * h)
+        val j11 = (fy[1] - f0[1]) / (eps * h)
+        val det = j00 * j11 - j01 * j10
+        if (kotlin.math.abs(det) > 1e-6f) {
+            outDelta[0] = (j11 * dx - j01 * dy) / det
+            outDelta[1] = (-j10 * dx + j00 * dy) / det
+        } else {
+            outDelta[0] = dx
+            outDelta[1] = dy
+        }
     }
 
     private fun evaluateCharacterBezierGrid(
