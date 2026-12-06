@@ -4611,7 +4611,8 @@ class AstralCanvasView @JvmOverloads constructor(
             if (!member.isVisible) return
             if (previewOriginalInpaint && member is ImageLayer && member.name == "Inpaint Mask") return
             member.isDrawingClippingMask = asMask
-            member.draw(canvas, skipEffects, viewScale)
+            val effectiveViewScale = if (member.hasEraseEffect()) 1.0f else viewScale
+            member.draw(canvas, skipEffects, effectiveViewScale)
             member.isDrawingClippingMask = false
         }
 
