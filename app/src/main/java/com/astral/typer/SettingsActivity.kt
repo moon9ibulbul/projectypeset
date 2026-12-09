@@ -214,6 +214,35 @@ class SettingsActivity : AppCompatActivity() {
             settingsPrefs.edit().putBoolean("disable_warp_preset", isChecked).apply()
         }
 
+        val cbEraseCursorEnabled = findViewById<CheckBox>(R.id.cbEraseCursorEnabled)
+        val layoutEraseCursorShape = findViewById<LinearLayout>(R.id.layoutEraseCursorShape)
+        val spinnerEraseCursorShape = findViewById<Spinner>(R.id.spinnerEraseCursorShape)
+        val eraseCursorShapeLabels = arrayOf("Lingkaran", "Crosshair")
+        val eraseCursorShapeValues = arrayOf("CIRCLE", "CROSSHAIR")
+        val eraseCursorShapeAdapter = ArrayAdapter(this, R.layout.item_spinner, eraseCursorShapeLabels)
+        eraseCursorShapeAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+        spinnerEraseCursorShape.adapter = eraseCursorShapeAdapter
+        spinnerEraseCursorShape.backgroundTintList = spinnerIconTint
+
+        val isEraseCursorOn = settingsPrefs.getBoolean("enable_erase_cursor", true)
+        cbEraseCursorEnabled.isChecked = isEraseCursorOn
+        layoutEraseCursorShape.visibility = if (isEraseCursorOn) View.VISIBLE else View.GONE
+
+        val savedEraseCursorShape = settingsPrefs.getString("erase_cursor_shape", "CIRCLE") ?: "CIRCLE"
+        spinnerEraseCursorShape.setSelection(eraseCursorShapeValues.indexOf(savedEraseCursorShape).coerceAtLeast(0))
+
+        cbEraseCursorEnabled.setOnCheckedChangeListener { _, isChecked ->
+            settingsPrefs.edit().putBoolean("enable_erase_cursor", isChecked).apply()
+            layoutEraseCursorShape.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
+
+        spinnerEraseCursorShape.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                settingsPrefs.edit().putString("erase_cursor_shape", eraseCursorShapeValues[position]).apply()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         val tvBottomMenuHeight = findViewById<TextView>(R.id.tvBottomMenuHeight)
         val sbBottomMenuHeight = findViewById<android.widget.SeekBar>(R.id.sbBottomMenuHeight)
 

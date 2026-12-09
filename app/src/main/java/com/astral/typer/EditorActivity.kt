@@ -2380,9 +2380,9 @@ class EditorActivity : AppCompatActivity() {
                 })
                 settingsLayout.addView(sDensity)
 
-                // 5. Range Slider (0 to 100, visible only if "OUTER")
-                val initialRange = stylableLayer.halftoneRange.toInt().coerceIn(0, 100)
-                val sRange = createSlider("Range: $initialRange", initialRange, 100) {
+                // 5. Range Slider (0 to 150, visible only if "OUTER")
+                val initialRange = stylableLayer.halftoneRange.toInt().coerceIn(0, 150)
+                val sRange = createSlider("Range: $initialRange", initialRange, 150) {
                     stylableLayer.halftoneRange = it.toFloat()
                     canvasView.invalidate()
                 }
@@ -2452,6 +2452,35 @@ class EditorActivity : AppCompatActivity() {
                     { c -> stylableLayer.halftoneDotColor = c; canvasView.invalidate(); showEffectMenu() },
                     { showColorWheelDialogForProperty(stylableLayer.halftoneDotColor) { c -> stylableLayer.halftoneDotColor = c; canvasView.invalidate(); showEffectMenu() } }
                 ))
+
+                val secondColorContainer = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = if (stylableLayer.isHalftoneSecondColor) View.VISIBLE else View.GONE
+                }
+                val tvSecondColor = TextView(this).apply {
+                    text = "Second Color"
+                    setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+                    setPadding(0, 8, 0, 8)
+                }
+                secondColorContainer.addView(tvSecondColor)
+                secondColorContainer.addView(createColorScroll(stylableLayer.halftoneSecondColor,
+                    { c -> stylableLayer.halftoneSecondColor = c; canvasView.invalidate(); showEffectMenu() },
+                    { showColorWheelDialogForProperty(stylableLayer.halftoneSecondColor) { c -> stylableLayer.halftoneSecondColor = c; canvasView.invalidate(); showEffectMenu() } }
+                ))
+
+                val cbSecondColor = android.widget.CheckBox(this).apply {
+                    text = "Second Color (Gradient)"
+                    setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+                    isChecked = stylableLayer.isHalftoneSecondColor
+                    setPadding(0, 12, 0, 4)
+                    setOnCheckedChangeListener { _, isChecked ->
+                        stylableLayer.isHalftoneSecondColor = isChecked
+                        secondColorContainer.visibility = if (isChecked) View.VISIBLE else View.GONE
+                        canvasView.invalidate()
+                    }
+                }
+                settingsLayout.addView(cbSecondColor)
+                settingsLayout.addView(secondColorContainer)
         }
         if (isEffectActive(TextEffectType.MULTI_GRADIENT)) {
                 // Multi Gradient Control

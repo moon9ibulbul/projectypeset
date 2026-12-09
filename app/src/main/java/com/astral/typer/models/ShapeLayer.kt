@@ -236,6 +236,12 @@ class ShapeLayer(
     override var halftoneDensity: Float = 10f
     override var halftoneFadingIntensity: Float = 1.0f
     override var halftoneShape: String = "DOT"
+    override var isHalftoneSecondColor: Boolean = false
+    override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
+
+    @Transient private var deferPostEffectsToHardware: Boolean = false
+    @Transient private var suppressShadowsInBase: Boolean = false
+    @Transient private var drawShadowsOnlyMode: Boolean = false
 
     // Neon
     override var neonRadius: Float = 30f
@@ -521,6 +527,11 @@ class ShapeLayer(
         result = 31 * result + (patternName?.hashCode() ?: 0)
         result = 31 * result + (patternParams?.hashCode() ?: 0)
         result = 31 * result + (textureBitmap?.hashCode() ?: 0)
+        result = 31 * result + isHalftoneSecondColor.hashCode()
+        result = 31 * result + halftoneSecondColor
+        result = 31 * result + deferPostEffectsToHardware.hashCode()
+        result = 31 * result + suppressShadowsInBase.hashCode()
+        result = 31 * result + drawShadowsOnlyMode.hashCode()
         return result
     }
 
@@ -641,7 +652,15 @@ class ShapeLayer(
             activeEffects.removeAll { it == TextEffectType.HALFTONE || it == TextEffectType.TEXT_DECAY || it == TextEffectType.WOOD_SCRATCH }
         }
 
-        if (activeEffects.contains(TextEffectType.HALFTONE) && activeEffects.contains(TextEffectType.DROP_SHADOW)) {
+        val hasLayerShadow = !isDrawingClippingMask && (
+            (isMotionShadow && motionShadowDistance > 0f) ||
+            (!isMotionShadow && (shadowRadius > 0f || shadowThickness > 0f))
+        )
+
+        if (activeEffects.contains(TextEffectType.HALFTONE) && hasLayerShadow) {
+            activeEffects.removeAll { it == TextEffectType.HALFTONE }
+            activeEffects.add(0, TextEffectType.HALFTONE)
+        } else if (activeEffects.contains(TextEffectType.HALFTONE) && activeEffects.contains(TextEffectType.DROP_SHADOW)) {
             val hIndex = activeEffects.indexOf(TextEffectType.HALFTONE)
             val dIndex = activeEffects.indexOf(TextEffectType.DROP_SHADOW)
             if (dIndex < hIndex) {
@@ -686,17 +705,34 @@ class ShapeLayer(
 
         try {
             if (useHardwareTransformEffects) {
-                val drawTransformed = { targetCanvas: Canvas ->
-                    if (isWarp && warpMesh != null) {
-                        drawWarped(targetCanvas, w, h, warpRows, warpCols, warpMesh!!, qualityScale, skipEffects = true, bounds = bounds, viewScale = viewScale)
+                val separateOuterHalftoneShadow = hasLayerShadow && activeEffects.contains(TextEffectType.HALFTONE)
+                fun drawTransformed(targetCanvas: Canvas, fastSkip: Boolean, suppressShadows: Boolean, shadowsOnly: Boolean) {
+                    val prevDefer = deferPostEffectsToHardware
+                    val prevSuppress = suppressShadowsInBase
+                    val prevShadowsOnly = drawShadowsOnlyMode
+                    deferPostEffectsToHardware = !fastSkip
+                    suppressShadowsInBase = suppressShadows
+                    drawShadowsOnlyMode = shadowsOnly
+                    try {
+                        if (isWarp && warpMesh != null) {
+                            drawWarped(targetCanvas, w, h, warpRows, warpCols, warpMesh!!, qualityScale, skipEffects = fastSkip, bounds = bounds, viewScale = viewScale)
+                        }
+                    } finally {
+                        deferPostEffectsToHardware = prevDefer
+                        suppressShadowsInBase = prevSuppress
+                        drawShadowsOnlyMode = prevShadowsOnly
                     }
                 }
 
                 fun renderChain(index: Int, targetCanvas: Canvas) {
                     if (index < 0) {
-                        drawTransformed(targetCanvas)
+                        drawTransformed(targetCanvas, fastSkip = false, suppressShadows = separateOuterHalftoneShadow, shadowsOnly = false)
                     } else {
-                        applyEffect(activeEffects[index], targetCanvas, w, h, bounds) { innerCanvas ->
+                        val eff = activeEffects[index]
+                        val shadowOverlay: ((Canvas) -> Unit)? = if (eff == TextEffectType.HALFTONE && separateOuterHalftoneShadow) {
+                            { sc -> drawTransformed(sc, fastSkip = false, suppressShadows = false, shadowsOnly = true) }
+                        } else null
+                        applyEffect(eff, targetCanvas, w, h, bounds, shadowOverlay) { innerCanvas ->
                             renderChain(index - 1, innerCanvas)
                         }
                     }
@@ -704,7 +740,7 @@ class ShapeLayer(
                 if (skipEffects) {
                     // Fast interaction (pan/zoom): draw the warped content alone instead of
                     // re-running the hardware shader chain for every frame.
-                    drawTransformed(canvas)
+                    drawTransformed(canvas, fastSkip = true, suppressShadows = false, shadowsOnly = false)
                 } else {
                     renderChain(activeEffects.size - 1, canvas)
                 }
@@ -1536,126 +1572,24 @@ class ShapeLayer(
 
                 val drawInnerHalftoneContent = { hCanvas: Canvas ->
                     if (hasInnerHalftone) {
-                        var useRenderEffect = false
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && hCanvas.isHardwareAccelerated) {
-                            try {
-                                val padVal = calculatePadding()
-                                val nodeW = (w + padVal * 2).toInt().coerceAtLeast(1)
-                                val nodeH = (h + padVal * 2).toInt().coerceAtLeast(1)
-
-                                val node = android.graphics.RenderNode("InnerHalftoneNode")
-                                node.setPosition(0, 0, nodeW, nodeH)
-
-                                val rc = node.beginRecording()
-                                rc.translate(padVal, padVal)
-                                drawFillContent(rc)
-                                node.endRecording()
-
-                                val shader = android.graphics.RuntimeShader(TextLayer.HALFTONE_SHADER)
-                                shader.setFloatUniform("threshold", halftoneThreshold)
-                                val r = Color.red(halftoneDotColor) / 255f
-                                val g = Color.green(halftoneDotColor) / 255f
-                                val b = Color.blue(halftoneDotColor) / 255f
-                                shader.setFloatUniform("dotColor", r, g, b)
-                                shader.setFloatUniform("halftoneType", 0f)
-                                shader.setFloatUniform("alpha", halftoneAlpha)
-                                shader.setFloatUniform("range", halftoneRange)
-                                shader.setFloatUniform("density", halftoneDensity.coerceAtLeast(1f))
-                                shader.setFloatUniform("fadingIntensity", halftoneFadingIntensity)
-                                val shapeVal = when (halftoneShape) {
-                                    "SQUARE" -> 1f
-                                    "LINE" -> 2f
-                                    else -> 0f
-                                }
-                                shader.setFloatUniform("shapeType", shapeVal)
-
-                                node.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"))
-                                hCanvas.save()
-                                hCanvas.translate(-padVal, -padVal)
-                                hCanvas.drawRenderNode(node)
-                                hCanvas.restore()
-                                useRenderEffect = true
-                            } catch (e: Exception) {}
-                        }
-
-                        if (!useRenderEffect) {
-                            val padVal = calculatePadding()
-                            val nodeW = (w + padVal * 2).toInt().coerceAtLeast(1)
-                            val nodeH = (h + padVal * 2).toInt().coerceAtLeast(1)
-                            val bmpW = nodeW
-                            val bmpH = nodeH
-                            if (bmpW > 0 && bmpH > 0) {
-                                val srcBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                                val srcCanvas = Canvas(srcBmp)
-                                srcCanvas.translate(padVal, padVal)
-                                drawFillContent(srcCanvas)
-
-                                val outBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                                val pixels = IntArray(bmpW * bmpH)
-                                srcBmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                                val outPixels = IntArray(bmpW * bmpH)
-
-                                val gridSpacing = Math.max(1f, 100f / halftoneDensity)
-                                val threshold = halftoneThreshold
-                                val r = Color.red(halftoneDotColor)
-                                val g = Color.green(halftoneDotColor)
-                                val b = Color.blue(halftoneDotColor)
-
-                                for (y in 0 until bmpH) {
-                                    for (x in 0 until bmpW) {
-                                        val cellX = Math.floor(x / gridSpacing.toDouble()).toFloat()
-                                        val cellY = Math.floor(y / gridSpacing.toDouble()).toFloat()
-                                        val centerX = (cellX + 0.5f) * gridSpacing
-                                        val centerY = (cellY + 0.5f) * gridSpacing
-                                        val dist = Math.hypot((x - centerX).toDouble(), (y - centerY).toDouble()).toFloat()
-
-                                        val originalPixel = pixels[y * bmpW + x]
-                                        val originalAlpha = (originalPixel ushr 24) / 255f
-
-                                        if (originalAlpha == 0f) continue
-                                        val radius = gridSpacing * 0.5f * threshold * originalAlpha
-                                        val shapeCoverage = when (halftoneShape) {
-                                            "SQUARE" -> {
-                                                val sqDist = Math.max(Math.abs(x - centerX), Math.abs(y - centerY))
-                                                (radius - sqDist + 0.5f).coerceIn(0f, 1f)
-                                            }
-                                            "LINE" -> {
-                                                val lineDist = Math.abs((x - centerX) - (y - centerY)) * 0.707106f
-                                                (radius - lineDist + 0.5f).coerceIn(0f, 1f)
-                                            }
-                                            else -> {
-                                                (radius - dist + 0.5f).coerceIn(0f, 1f)
-                                            }
-                                        }
-                                        if (shapeCoverage > 0f) {
-                                            val dotA = (halftoneAlpha * originalAlpha * shapeCoverage).coerceIn(0f, 1f)
-                                            val origR = Color.red(originalPixel)
-                                            val origG = Color.green(originalPixel)
-                                            val origB = Color.blue(originalPixel)
-
-                                            val blendedR = (origR * (1f - dotA) + r * dotA).toInt().coerceIn(0, 255)
-                                            val blendedG = (origG * (1f - dotA) + g * dotA).toInt().coerceIn(0, 255)
-                                            val blendedB = (origB * (1f - dotA) + b * dotA).toInt().coerceIn(0, 255)
-                                            val outA = (originalAlpha * 255f).toInt().coerceIn(0, 255)
-
-                                            outPixels[y * bmpW + x] = (outA shl 24) or (blendedR shl 16) or (blendedG shl 8) or blendedB
-                                        } else {
-                                            outPixels[y * bmpW + x] = originalPixel
-                                        }
-                                    }
-                                }
-
-                                outBmp.setPixels(outPixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                                hCanvas.save()
-                                hCanvas.translate(-padVal, -padVal)
-                                hCanvas.drawBitmap(outBmp, 0f, 0f, null)
-                                hCanvas.restore()
-                                srcBmp.recycle()
-                                outBmp.recycle()
-                            } else {
-                                drawFillContent(hCanvas)
-                            }
-                        }
+                        val padVal = calculatePadding()
+                        val nodeW = (w + padVal * 2).toInt().coerceAtLeast(1)
+                        val nodeH = (h + padVal * 2).toInt().coerceAtLeast(1)
+                        com.astral.typer.utils.NewEffectsHelper.applyHalftone(
+                            layer = this,
+                            targetCanvas = hCanvas,
+                            nodeW = nodeW,
+                            nodeH = nodeH,
+                            recordTranslateX = padVal,
+                            recordTranslateY = padVal,
+                            drawTranslateX = -padVal,
+                            drawTranslateY = -padVal,
+                            isOuter = false,
+                            gradTopY = padVal,
+                            gradBottomY = padVal + h,
+                            dotsOnly = false,
+                            drawInner = drawFillContent
+                        )
                     } else {
                         drawFillContent(hCanvas)
                     }
@@ -1879,30 +1813,36 @@ class ShapeLayer(
             }
         }
 
-        val drawBase = { innerCanvas: Canvas ->
-            if (!isDrawingClippingMask && !skipEffects) {
-                drawShadows(innerCanvas)
-            }
+        val drawBase = { innerCanvas: Canvas, suppressShadows: Boolean ->
+            if (drawShadowsOnlyMode) {
+                if (!isDrawingClippingMask && !skipEffects) {
+                    drawShadows(innerCanvas)
+                }
+            } else {
+                if (!isDrawingClippingMask && !skipEffects && !suppressShadows && !suppressShadowsInBase) {
+                    drawShadows(innerCanvas)
+                }
 
-            val tempShadowRadius = shadowRadius
-            val tempShadowDx = shadowDx
-            val tempShadowDy = shadowDy
-            val tempShadowColor = shadowColor
+                val tempShadowRadius = shadowRadius
+                val tempShadowDx = shadowDx
+                val tempShadowDy = shadowDy
+                val tempShadowColor = shadowColor
 
-            if (isDrawingStrokePass) {
-                shadowRadius = 0f
-                shadowDx = 0f
-                shadowDy = 0f
-                shadowColor = Color.TRANSPARENT
-            }
+                if (isDrawingStrokePass) {
+                    shadowRadius = 0f
+                    shadowDx = 0f
+                    shadowDy = 0f
+                    shadowColor = Color.TRANSPARENT
+                }
 
-            try {
-                drawMain(innerCanvas)
-            } finally {
-                shadowRadius = tempShadowRadius
-                shadowDx = tempShadowDx
-                shadowDy = tempShadowDy
-                shadowColor = tempShadowColor
+                try {
+                    drawMain(innerCanvas)
+                } finally {
+                    shadowRadius = tempShadowRadius
+                    shadowDx = tempShadowDx
+                    shadowDy = tempShadowDy
+                    shadowColor = tempShadowColor
+                }
             }
         }
 
@@ -1915,7 +1855,15 @@ class ShapeLayer(
             activeEffects.removeAll { it == TextEffectType.HALFTONE }
         }
 
-        if (activeEffects.contains(TextEffectType.HALFTONE) && activeEffects.contains(TextEffectType.DROP_SHADOW)) {
+        val hasLayerShadow = !isDrawingClippingMask && (
+            (isMotionShadow && motionShadowDistance > 0f) ||
+            (!isMotionShadow && (shadowRadius > 0f || shadowThickness > 0f))
+        )
+
+        if (activeEffects.contains(TextEffectType.HALFTONE) && hasLayerShadow) {
+            activeEffects.removeAll { it == TextEffectType.HALFTONE }
+            activeEffects.add(0, TextEffectType.HALFTONE)
+        } else if (activeEffects.contains(TextEffectType.HALFTONE) && activeEffects.contains(TextEffectType.DROP_SHADOW)) {
             val hIndex = activeEffects.indexOf(TextEffectType.HALFTONE)
             val dIndex = activeEffects.indexOf(TextEffectType.DROP_SHADOW)
             if (dIndex < hIndex) {
@@ -1924,20 +1872,25 @@ class ShapeLayer(
             }
         }
 
-        val hasEffects = activeEffects.isNotEmpty() && !skipEffects
+        val hasEffects = activeEffects.isNotEmpty() && !skipEffects && !deferPostEffectsToHardware && !drawShadowsOnlyMode
         if (hasEffects) {
+            val separateOuterHalftoneShadow = hasLayerShadow && activeEffects.contains(TextEffectType.HALFTONE)
             fun renderChain(index: Int, targetCanvas: Canvas) {
                 if (index < 0) {
-                    drawBase(targetCanvas)
+                    drawBase(targetCanvas, separateOuterHalftoneShadow)
                 } else {
-                    applyEffect(activeEffects[index], targetCanvas, w, h, bounds = null) { innerCanvas ->
+                    val eff = activeEffects[index]
+                    val shadowOverlay: ((Canvas) -> Unit)? = if (eff == TextEffectType.HALFTONE && separateOuterHalftoneShadow) {
+                        { sc -> drawShadows(sc) }
+                    } else null
+                    applyEffect(eff, targetCanvas, w, h, bounds = null, drawShadowsOverlay = shadowOverlay) { innerCanvas ->
                         renderChain(index - 1, innerCanvas)
                     }
                 }
             }
             renderChain(activeEffects.size - 1, canvas)
         } else {
-            drawBase(canvas)
+            drawBase(canvas, false)
         }
 
         val hasTransform = (isWarp && warpMesh != null)
@@ -1964,7 +1917,15 @@ class ShapeLayer(
         }
     }
 
-    private fun applyEffect(effect: TextEffectType, targetCanvas: Canvas, w: Float, h: Float, bounds: RectF? = null, drawInner: (Canvas) -> Unit) {
+    private fun applyEffect(
+        effect: TextEffectType,
+        targetCanvas: Canvas,
+        w: Float,
+        h: Float,
+        bounds: RectF? = null,
+        drawShadowsOverlay: ((Canvas) -> Unit)? = null,
+        drawInner: (Canvas) -> Unit
+    ) {
         val pad = calculatePadding()
         val hasBounds = bounds != null
         val nodeW = if (hasBounds) bounds!!.width().toInt().coerceAtLeast(1) else (w + pad * 2).toInt().coerceAtLeast(1)
@@ -2566,198 +2527,30 @@ class ShapeLayer(
                     if (!useRenderEffect) drawInner(targetCanvas)
                 }
                 TextEffectType.HALFTONE -> {
-                    var useRenderEffect = false
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && targetCanvas.isHardwareAccelerated) {
-                        try {
-                            val node = android.graphics.RenderNode("HalftoneNode")
-                            node.setPosition(0, 0, nodeW, nodeH)
+                    val isOuter = halftoneType == "OUTER"
+                    val halfRange = if (isOuter) halftoneRange * 0.5f else 0f
+                    val gradTopY = if (hasBounds) recordTranslateY - h / 2f - halfRange else recordTranslateY - halfRange
+                    val gradBottomY = if (hasBounds) recordTranslateY + h / 2f + halfRange else recordTranslateY + h + halfRange
+                    val separateShadow = isOuter && drawShadowsOverlay != null
 
-                            val recordingCanvas = node.beginRecording()
-                            recordingCanvas.translate(recordTranslateX, recordTranslateY)
-                            drawInner(recordingCanvas)
-                            node.endRecording()
-
-                            val shader = android.graphics.RuntimeShader(TextLayer.HALFTONE_SHADER)
-                            shader.setFloatUniform("threshold", halftoneThreshold)
-                            val r = Color.red(halftoneDotColor) / 255f
-                            val g = Color.green(halftoneDotColor) / 255f
-                            val b = Color.blue(halftoneDotColor) / 255f
-                            shader.setFloatUniform("dotColor", r, g, b)
-                            shader.setFloatUniform("halftoneType", if (halftoneType == "OUTER") 1f else 0f)
-                            shader.setFloatUniform("alpha", halftoneAlpha)
-                            shader.setFloatUniform("range", halftoneRange)
-                            shader.setFloatUniform("density", halftoneDensity.coerceAtLeast(1f))
-                            shader.setFloatUniform("fadingIntensity", halftoneFadingIntensity)
-                            val shapeVal = when (halftoneShape) {
-                                "SQUARE" -> 1f
-                                "LINE" -> 2f
-                                else -> 0f // "DOT"
-                            }
-                            shader.setFloatUniform("shapeType", shapeVal)
-
-                            node.setRenderEffect(android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content"))
-                            targetCanvas.save()
-                            targetCanvas.translate(drawTranslateX, drawTranslateY)
-                            targetCanvas.drawRenderNode(node)
-                            targetCanvas.restore()
-                            useRenderEffect = true
-                        } catch (e: Exception) {}
-                    }
-
-                    if (!useRenderEffect) {
-                        val bmpW = nodeW
-                        val bmpH = nodeH
-                        if (bmpW > 0 && bmpH > 0) {
-                            val srcBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                            val srcCanvas = Canvas(srcBmp)
-                            srcCanvas.translate(recordTranslateX, recordTranslateY)
-                            drawInner(srcCanvas)
-
-                            val outBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                            val pixels = IntArray(bmpW * bmpH)
-                            srcBmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                            val outPixels = IntArray(bmpW * bmpH)
-
-                            val gridSpacing = Math.max(1f, 100f / halftoneDensity)
-                            val threshold = halftoneThreshold
-                            val r = Color.red(halftoneDotColor)
-                            val g = Color.green(halftoneDotColor)
-                            val b = Color.blue(halftoneDotColor)
-
-                            for (y in 0 until bmpH) {
-                                for (x in 0 until bmpW) {
-                                    val cellX = Math.floor(x / gridSpacing.toDouble()).toFloat()
-                                    val cellY = Math.floor(y / gridSpacing.toDouble()).toFloat()
-                                    val centerX = (cellX + 0.5f) * gridSpacing
-                                    val centerY = (cellY + 0.5f) * gridSpacing
-                                    val dist = Math.hypot((x - centerX).toDouble(), (y - centerY).toDouble()).toFloat()
-
-                                    val originalPixel = pixels[y * bmpW + x]
-                                    val originalAlpha = (originalPixel ushr 24) / 255f
-
-                                    if (halftoneType == "INNER") {
-                                        if (originalAlpha == 0f) continue
-                                        val radius = gridSpacing * 0.5f * threshold * originalAlpha
-                                        val shapeCoverage = when (halftoneShape) {
-                                            "SQUARE" -> {
-                                                val sqDist = Math.max(Math.abs(x - centerX), Math.abs(y - centerY))
-                                                (radius - sqDist + 0.5f).coerceIn(0f, 1f)
-                                            }
-                                            "LINE" -> {
-                                                val lineDist = Math.abs((x - centerX) - (y - centerY)) * 0.707106f
-                                                (radius - lineDist + 0.5f).coerceIn(0f, 1f)
-                                            }
-                                            else -> { // "DOT"
-                                                (radius - dist + 0.5f).coerceIn(0f, 1f)
-                                            }
-                                        }
-                                        if (shapeCoverage > 0f) {
-                                            val dotA = (halftoneAlpha * originalAlpha * shapeCoverage).coerceIn(0f, 1f)
-                                            val origR = Color.red(originalPixel)
-                                            val origG = Color.green(originalPixel)
-                                            val origB = Color.blue(originalPixel)
-
-                                            val blendedR = (origR * (1f - dotA) + r * dotA).toInt().coerceIn(0, 255)
-                                            val blendedG = (origG * (1f - dotA) + g * dotA).toInt().coerceIn(0, 255)
-                                            val blendedB = (origB * (1f - dotA) + b * dotA).toInt().coerceIn(0, 255)
-                                            val outA = (originalAlpha * 255f).toInt().coerceIn(0, 255)
-
-                                            outPixels[y * bmpW + x] = (outA shl 24) or (blendedR shl 16) or (blendedG shl 8) or blendedB
-                                        } else {
-                                            outPixels[y * bmpW + x] = originalPixel
-                                        }
-                                    } else { // "OUTER"
-                                        val range = halftoneRange
-                                        if (range <= 0f) {
-                                            outPixels[y * bmpW + x] = originalPixel
-                                            continue
-                                        }
-
-                                        // Find nearest shape pixel using a multi-directional search in 12 directions, 3 steps each
-                                        var minDist = range
-                                        val dirSteps = 12
-                                        val stepCount = 3
-                                        for (d in 0 until dirSteps) {
-                                            val angle = d * (2.0 * Math.PI / dirSteps)
-                                            val cosA = Math.cos(angle)
-                                            val sinA = Math.sin(angle)
-                                            for (s in 1..stepCount) {
-                                                val stepDist = (s.toFloat() / stepCount) * range
-                                                val sx = Math.round(x - cosA * stepDist).toInt()
-                                                val sy = Math.round(y - sinA * stepDist).toInt()
-                                                if (sx in 0 until bmpW && sy in 0 until bmpH) {
-                                                    val samplePixel = pixels[sy * bmpW + sx]
-                                                    val sampleAlpha = (samplePixel ushr 24) / 255f
-                                                    if (sampleAlpha >= 0.5f) {
-                                                        if (stepDist < minDist) {
-                                                            minDist = stepDist
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        if (minDist < range) {
-                                            val closeness = 1f - (minDist / range)
-                                            val fadeWeight = if (halftoneFadingIntensity > 0f) {
-                                                Math.pow(closeness.toDouble(), halftoneFadingIntensity.toDouble()).toFloat()
-                                            } else {
-                                                1f
-                                            }
-
-                                            val radius = gridSpacing * 0.5f * threshold * fadeWeight
-                                            val shapeCoverage = when (halftoneShape) {
-                                                "SQUARE" -> {
-                                                    val sqDist = Math.max(Math.abs(x - centerX), Math.abs(y - centerY))
-                                                    (radius - sqDist + 0.5f).coerceIn(0f, 1f)
-                                                }
-                                                "LINE" -> {
-                                                    val lineDist = Math.abs((x - centerX) - (y - centerY)) * 0.707106f
-                                                    (radius - lineDist + 0.5f).coerceIn(0f, 1f)
-                                                }
-                                                else -> { // "DOT"
-                                                    (radius - dist + 0.5f).coerceIn(0f, 1f)
-                                                }
-                                            }
-
-                                            if (shapeCoverage > 0f) {
-                                                val shadowAlpha = (halftoneAlpha * fadeWeight * shapeCoverage).coerceIn(0f, 1f)
-                                                // Blend original text on top of halftone shadow
-                                                val outA = (shadowAlpha + originalAlpha * (1f - shadowAlpha)).coerceIn(0f, 1f)
-                                                if (outA > 0f) {
-                                                    // Blend color: original color on top of shadow color
-                                                    val origR = Color.red(originalPixel)
-                                                    val origG = Color.green(originalPixel)
-                                                    val origB = Color.blue(originalPixel)
-
-                                                    val blendedR = (origR * originalAlpha + r * shadowAlpha * (1f - originalAlpha)) / outA
-                                                    val blendedG = (origG * originalAlpha + g * shadowAlpha * (1f - originalAlpha)) / outA
-                                                    val blendedB = (origB * originalAlpha + b * shadowAlpha * (1f - originalAlpha)) / outA
-
-                                                    outPixels[y * bmpW + x] = ((outA * 255f).toInt() shl 24) or
-                                                            (blendedR.toInt().coerceIn(0, 255) shl 16) or
-                                                            (blendedG.toInt().coerceIn(0, 255) shl 8) or
-                                                            blendedB.toInt().coerceIn(0, 255)
-                                                }
-                                            } else {
-                                                // No shadow pixel, just use original
-                                                outPixels[y * bmpW + x] = originalPixel
-                                            }
-                                        } else {
-                                            outPixels[y * bmpW + x] = originalPixel
-                                        }
-                                    }
-                                }
-                            }
-
-                            outBmp.setPixels(outPixels, 0, bmpW, 0, 0, bmpW, bmpH)
-                            targetCanvas.save()
-                            targetCanvas.translate(drawTranslateX, drawTranslateY)
-                            targetCanvas.drawBitmap(outBmp, 0f, 0f, null)
-                            targetCanvas.restore()
-                            srcBmp.recycle()
-                            outBmp.recycle()
-                        }
+                    com.astral.typer.utils.NewEffectsHelper.applyHalftone(
+                        layer = this,
+                        targetCanvas = targetCanvas,
+                        nodeW = nodeW,
+                        nodeH = nodeH,
+                        recordTranslateX = recordTranslateX,
+                        recordTranslateY = recordTranslateY,
+                        drawTranslateX = drawTranslateX,
+                        drawTranslateY = drawTranslateY,
+                        isOuter = isOuter,
+                        gradTopY = gradTopY,
+                        gradBottomY = gradBottomY,
+                        dotsOnly = separateShadow,
+                        drawInner = drawInner
+                    )
+                    if (separateShadow) {
+                        drawShadowsOverlay?.invoke(targetCanvas)
+                        drawInner(targetCanvas)
                     }
                 }
                 TextEffectType.TEXT_DECAY -> {
@@ -3542,7 +3335,7 @@ class ShapeLayer(
         newLayer.motionBlurWeightMode = motionBlurWeightMode
         newLayer.motionBlurShaderVersion = motionBlurShaderVersion
         newLayer.halftoneDotSize = halftoneDotSize; newLayer.halftoneDotColor = halftoneDotColor; newLayer.halftoneThreshold = halftoneThreshold
-        newLayer.halftoneType = halftoneType; newLayer.halftoneAlpha = halftoneAlpha; newLayer.halftoneRange = halftoneRange; newLayer.halftoneDensity = halftoneDensity; newLayer.halftoneFadingIntensity = halftoneFadingIntensity; newLayer.halftoneShape = halftoneShape; newLayer.neonRadius = neonRadius; newLayer.neonColor = neonColor; newLayer.neonAlpha = neonAlpha; newLayer.neonInnerStrength = neonInnerStrength; newLayer.neonOuterStrength = neonOuterStrength; newLayer.neonKnockout = neonKnockout; newLayer.neonQuality = neonQuality; newLayer.glitchIntensity = glitchIntensity; newLayer.glitchAmount = glitchAmount; newLayer.glitchDistance = glitchDistance; newLayer.glitchDirection = glitchDirection; newLayer.pixelBlockSize = pixelBlockSize; newLayer.chromaticShift = chromaticShift; newLayer.chromaticColors = chromaticColors.clone(); newLayer.chromaticAngle = chromaticAngle; newLayer.chromaticBlur = chromaticBlur; newLayer.effectSeed = effectSeed; newLayer.glitchSeed = glitchSeed; newLayer.decaySeed = decaySeed; newLayer.fieryColor = fieryColor; newLayer.fieryIntensity = fieryIntensity; newLayer.wavyIntensity = wavyIntensity; newLayer.wavyFrequency = wavyFrequency; newLayer.particleSize = particleSize; newLayer.particleSpread = particleSpread; newLayer.particleDissolveAngle = particleDissolveAngle; newLayer.multiGradientColors = multiGradientColors.clone(); newLayer.multiGradientAngle = multiGradientAngle; newLayer.multiGradientPositions = multiGradientPositions?.clone(); newLayer.radialBlurInnerRadius = radialBlurInnerRadius; newLayer.radialBlurMotionStrength = radialBlurMotionStrength
+        newLayer.halftoneType = halftoneType; newLayer.halftoneAlpha = halftoneAlpha; newLayer.halftoneRange = halftoneRange; newLayer.halftoneDensity = halftoneDensity; newLayer.halftoneFadingIntensity = halftoneFadingIntensity; newLayer.halftoneShape = halftoneShape; newLayer.isHalftoneSecondColor = isHalftoneSecondColor; newLayer.halftoneSecondColor = halftoneSecondColor; newLayer.neonRadius = neonRadius; newLayer.neonColor = neonColor; newLayer.neonAlpha = neonAlpha; newLayer.neonInnerStrength = neonInnerStrength; newLayer.neonOuterStrength = neonOuterStrength; newLayer.neonKnockout = neonKnockout; newLayer.neonQuality = neonQuality; newLayer.glitchIntensity = glitchIntensity; newLayer.glitchAmount = glitchAmount; newLayer.glitchDistance = glitchDistance; newLayer.glitchDirection = glitchDirection; newLayer.pixelBlockSize = pixelBlockSize; newLayer.chromaticShift = chromaticShift; newLayer.chromaticColors = chromaticColors.clone(); newLayer.chromaticAngle = chromaticAngle; newLayer.chromaticBlur = chromaticBlur; newLayer.effectSeed = effectSeed; newLayer.glitchSeed = glitchSeed; newLayer.decaySeed = decaySeed; newLayer.fieryColor = fieryColor; newLayer.fieryIntensity = fieryIntensity; newLayer.wavyIntensity = wavyIntensity; newLayer.wavyFrequency = wavyFrequency; newLayer.particleSize = particleSize; newLayer.particleSpread = particleSpread; newLayer.particleDissolveAngle = particleDissolveAngle; newLayer.multiGradientColors = multiGradientColors.clone(); newLayer.multiGradientAngle = multiGradientAngle; newLayer.multiGradientPositions = multiGradientPositions?.clone(); newLayer.radialBlurInnerRadius = radialBlurInnerRadius; newLayer.radialBlurMotionStrength = radialBlurMotionStrength
         newLayer.radialBlurCenterX = radialBlurCenterX; newLayer.radialBlurCenterY = radialBlurCenterY
         newLayer.decaySeed = decaySeed; newLayer.woodScratchSeed = woodScratchSeed
         newLayer.woodScratchIntensity = woodScratchIntensity; newLayer.woodScratchColor = woodScratchColor

@@ -156,6 +156,39 @@
                     android:textColor="?attr/appTextColorPrimary"
                     android:checked="false"/>
 
+                <CheckBox
+                    android:id="@+id/cbEraseCursorEnabled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Tampilkan Kursor Erase (Visual Tap)"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:checked="true"/>
+
+                <LinearLayout
+                    android:id="@+id/layoutEraseCursorShape"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Bentuk Kursor Erase:"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textSize="14sp"/>
+
+                    <Spinner
+                        android:id="@+id/spinnerEraseCursorShape"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"/>
+                </LinearLayout>
+
                 <TextView
                     android:id="@+id/tvBottomMenuHeight"
                     android:layout_width="wrap_content"
