@@ -725,7 +725,63 @@ class ShapeLayer(
                     val bmpH = ceil((h + pad * 2) * qualityScale).toInt()
                     val canUseEffectCache = shouldCacheEffects && !hasGpuShaderEffect && bmpW in 1..2048 && bmpH in 1..2048 && erasePaths.isEmpty() && activeErasePath == null
 
-                    if (canUseEffectCache) {
+                    val hasErase = eraseMask != null || activeErasePath != null
+                    if (hasErase) {
+                        val rawW = (w + pad * 2).coerceAtLeast(1f)
+                        val rawH = (h + pad * 2).coerceAtLeast(1f)
+                        val maxDimScale = Math.min(2048f / rawW, 2048f / rawH).coerceAtMost(1f)
+                        val eraseQualityScale = (qualityScale * maxDimScale).coerceAtLeast(0.1f)
+                        val eraseBmpW = ceil(rawW * eraseQualityScale).toInt().coerceIn(1, 2048)
+                        val eraseBmpH = ceil(rawH * eraseQualityScale).toInt().coerceIn(1, 2048)
+
+                        val baseHash = calculateShapeEffectHash(w, h, pad, eraseQualityScale, skipEffects = false, viewScale = viewScale)
+                        val targetEraseHash = listOf(
+                            baseHash,
+                            eraseDragRevision,
+                            erasePaths.size,
+                            System.identityHashCode(eraseMask),
+                            activeErasePath != null
+                        ).hashCode()
+
+                        val eraseValid = fullEffectBitmapCache != null && !fullEffectBitmapCache!!.isRecycled &&
+                                fullEffectBitmapCache!!.width == eraseBmpW && fullEffectBitmapCache!!.height == eraseBmpH &&
+                                fullEffectBitmapHash == targetEraseHash
+
+                        if (!eraseValid) {
+                            if (fullEffectBitmapCache == null || fullEffectBitmapCache!!.isRecycled ||
+                                fullEffectBitmapCache!!.width != eraseBmpW || fullEffectBitmapCache!!.height != eraseBmpH) {
+                                fullEffectBitmapCache?.recycle()
+                                fullEffectBitmapCache = try {
+                                    Bitmap.createBitmap(eraseBmpW, eraseBmpH, Bitmap.Config.ARGB_8888)
+                                } catch (_: OutOfMemoryError) {
+                                    null
+                                }
+                            }
+                            val targetBmp = fullEffectBitmapCache
+                            if (targetBmp != null && !targetBmp.isRecycled) {
+                                val c = Canvas(targetBmp)
+                                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                                c.scale(eraseQualityScale, eraseQualityScale)
+                                c.translate(pad, pad)
+                                drawContent(c, w, h, skipEffects = false, viewScale = viewScale)
+                                fullEffectBitmapHash = targetEraseHash
+                            }
+                        }
+
+                        val cachedErased = fullEffectBitmapCache
+                        if (cachedErased != null && !cachedErased.isRecycled) {
+                            val destRect = RectF(
+                                -w / 2f - pad,
+                                -h / 2f - pad,
+                                -w / 2f - pad + cachedErased.width / eraseQualityScale,
+                                -h / 2f - pad + cachedErased.height / eraseQualityScale
+                            )
+                            canvas.drawBitmap(cachedErased, null, destRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                        } else {
+                            canvas.translate(dx, dy)
+                            drawContent(canvas, w, h, skipEffects = skipEffects, viewScale = viewScale)
+                        }
+                    } else if (canUseEffectCache) {
                         val fullHash = calculateShapeEffectHash(w, h, pad, qualityScale, skipEffects = false, viewScale = viewScale)
                         val fullValid = fullEffectBitmapCache != null && !fullEffectBitmapCache!!.isRecycled &&
                                 fullEffectBitmapCache!!.width == bmpW && fullEffectBitmapCache!!.height == bmpH &&
@@ -3426,6 +3482,7 @@ class ShapeLayer(
         c.translate(getWidth() / 2f + pad, getHeight() / 2f + pad)
         c.drawPath(path, p)
         c.restore()
+        fullEffectBitmapHash = 0
     }
 
     override fun undoLastErasePath(baseMask: Bitmap?) {
@@ -3454,6 +3511,7 @@ class ShapeLayer(
         }
         c.restore()
         eraseMask = newMask
+        fullEffectBitmapHash = 0
     }
 
     override fun clone(): Layer {

@@ -288,7 +288,8 @@ class SfxCanvasView @JvmOverloads constructor(
         canvas.drawRect(-canvasWidth / 2f, -canvasHeight / 2f, canvasWidth / 2f, canvasHeight / 2f, canvasBgPaint)
 
         // Render SFX Layer
-        sfxLayer.draw(canvas, skipEffects = false, viewScale = totalScale)
+        val effectiveViewScale = if (sfxLayer.hasEraseEffect()) 1.0f else totalScale
+        sfxLayer.draw(canvas, skipEffects = false, viewScale = effectiveViewScale)
 
         // Draw Handles in edit modes
         if (currentMode == Mode.VECTOR_EDIT) {

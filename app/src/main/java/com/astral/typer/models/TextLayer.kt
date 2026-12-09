@@ -1048,18 +1048,18 @@ class TextLayer(
                     c.drawBitmap(eraseMask!!, null, RectF(0f, 0f, bmpW.toFloat(), bmpH.toFloat()), maskPaint)
                 }
 
-                // Apply active erase path preview (also with scale)
+                // Apply active erase path preview (c is already scaled by qualityScale)
                 if (activeErasePath != null) {
                     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.BLACK
                         style = Paint.Style.STROKE
-                        strokeWidth = activeEraseSize * qualityScale
+                        strokeWidth = activeEraseSize
                         alpha = activeEraseOpacity
                         strokeCap = Paint.Cap.ROUND
                         strokeJoin = Paint.Join.ROUND
                         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
                         if (activeEraseHardness < 100) {
-                            val radius = (activeEraseSize * qualityScale) / 2f
+                            val radius = activeEraseSize / 2f
                             val blur = radius * (1f - (activeEraseHardness / 100f))
                             if (blur > 0.5f) {
                                 maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
@@ -1068,7 +1068,7 @@ class TextLayer(
                     }
                     c.save()
                     c.scale(qualityScale, qualityScale)
-                    c.translate(w / 2f + pad, ch / 2f + pad)
+                    c.translate(w / 2f + pad, getHeight() / 2f + pad)
                     c.drawPath(activeErasePath!!, p)
                     c.restore()
                 }
@@ -1710,6 +1710,7 @@ class TextLayer(
         c.translate(getWidth() / 2f + pad, getHeight() / 2f + pad)
         c.drawPath(path, p)
         c.restore()
+        erasedContentHash = -1
     }
 
     override fun undoLastErasePath(baseMask: Bitmap?) {
@@ -1759,6 +1760,7 @@ class TextLayer(
         }
         c.restore()
         eraseMask = newMask
+        erasedContentHash = -1
     }
 
     fun getBaseWidth(): Float {
@@ -2475,65 +2477,90 @@ class TextLayer(
 
                          val cachedClean = cleanContentCache
                          if (cachedClean != null && !cachedClean.isRecycled) {
-                             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+                             // 2. Composite cleanContentCache + eraseMask + activeErasePath in software
+                             // into erasedContentCache so hardware saveLayer + DST_OUT never shifts
+                             // mask coordinates when zoomed in on a clipped viewport.
+                             val targetErasedHash = listOf(
+                                 cleanContentHash,
+                                 eraseDragRevision,
+                                 erasePaths.size,
+                                 System.identityHashCode(eraseMask),
+                                 activeErasePath != null,
+                                 w, h, ch, pad, eraseQualityScale
+                             ).hashCode()
 
+                             val erasedValid = erasedContentCache != null && !erasedContentCache!!.isRecycled &&
+                                     erasedContentCache!!.width == bmpW && erasedContentCache!!.height == bmpH &&
+                                     erasedContentHash == targetErasedHash
+
+                             if (!erasedValid) {
+                                 if (erasedContentCache == null || erasedContentCache!!.isRecycled ||
+                                     erasedContentCache!!.width != bmpW || erasedContentCache!!.height != bmpH) {
+                                     erasedContentCache?.recycle()
+                                     erasedContentCache = try {
+                                         Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                     } catch (_: OutOfMemoryError) {
+                                         null
+                                     }
+                                 }
+                                 val erasedBmp = erasedContentCache
+                                 if (erasedBmp != null && !erasedBmp.isRecycled) {
+                                     val ec = Canvas(erasedBmp)
+                                     ec.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                                     ec.drawBitmap(cachedClean, 0f, 0f, null)
+
+                                     if (eraseMask != null) {
+                                         val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                                         }
+                                         ec.save()
+                                         ec.scale(eraseQualityScale, eraseQualityScale)
+                                         ec.drawBitmap(eraseMask!!, null, RectF(0f, 0f, w + pad * 2, h + pad * 2), maskPaint)
+                                         ec.restore()
+                                     }
+                                     if (activeErasePath != null) {
+                                         val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                             color = Color.BLACK
+                                             style = Paint.Style.STROKE
+                                             strokeWidth = activeEraseSize
+                                             alpha = activeEraseOpacity
+                                             strokeCap = Paint.Cap.ROUND
+                                             strokeJoin = Paint.Join.ROUND
+                                             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                                             if (activeEraseHardness < 100) {
+                                                 val radius = activeEraseSize / 2f
+                                                 val blur = radius * (1f - (activeEraseHardness / 100f))
+                                                 if (blur > 0.5f) {
+                                                     maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                                                 }
+                                             }
+                                         }
+                                         ec.save()
+                                         ec.scale(eraseQualityScale, eraseQualityScale)
+                                         ec.translate(w / 2f + pad, h / 2f + pad)
+                                         ec.drawPath(activeErasePath!!, previewPaint)
+                                         ec.restore()
+                                     }
+                                     erasedContentHash = targetErasedHash
+                                 }
+                             }
+
+                             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
                              val destRect = RectF(
                                  -w / 2f - pad,
                                  -h / 2f - pad,
                                  -w / 2f - pad + cachedClean.width / eraseQualityScale,
                                  -h / 2f - pad + cachedClean.height / eraseQualityScale
                              )
-
-                             val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                             }
-                             val maskDest = if (eraseMask != null) {
-                                 RectF(
-                                     -w / 2f - pad,
-                                     -h / 2f - pad,
-                                     w / 2f + pad,
-                                     -h / 2f + ch + pad
-                                 )
-                             } else null
-
-                             val previewPaint = if (activeErasePath != null) {
-                                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                     color = Color.BLACK
-                                     style = Paint.Style.STROKE
-                                     strokeWidth = activeEraseSize
-                                     alpha = activeEraseOpacity
-                                     strokeCap = Paint.Cap.ROUND
-                                     strokeJoin = Paint.Join.ROUND
-                                     xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                                     if (activeEraseHardness < 100) {
-                                         val radius = activeEraseSize / 2f
-                                         val blur = radius * (1f - (activeEraseHardness / 100f))
-                                         if (blur > 0.5f) {
-                                             maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
-                                         }
-                                     }
-                                 }
-                             } else null
+                             val bmpToDraw = erasedContentCache?.takeIf { !it.isRecycled } ?: cachedClean
 
                              if (fixedHeight != null && fixedHeight!! > 0) {
                                  canvas.save()
                                  canvas.clipRect(-w / 2f - pad, -h / 2f - pad, w / 2f + pad, h / 2f + pad)
-                                 canvas.drawBitmap(cachedClean, null, destRect, paint)
-                                 if (eraseMask != null && maskDest != null) {
-                                     canvas.drawBitmap(eraseMask!!, null, maskDest, maskPaint)
-                                 }
-                                 if (activeErasePath != null && previewPaint != null) {
-                                     canvas.drawPath(activeErasePath!!, previewPaint)
-                                 }
+                                 canvas.drawBitmap(bmpToDraw, null, destRect, paint)
                                  canvas.restore()
                              } else {
-                                 canvas.drawBitmap(cachedClean, null, destRect, paint)
-                                 if (eraseMask != null && maskDest != null) {
-                                     canvas.drawBitmap(eraseMask!!, null, maskDest, maskPaint)
-                                 }
-                                 if (activeErasePath != null && previewPaint != null) {
-                                     canvas.drawPath(activeErasePath!!, previewPaint)
-                                 }
+                                 canvas.drawBitmap(bmpToDraw, null, destRect, paint)
                              }
                          } else {
                              canvas.translate(dx, dy)

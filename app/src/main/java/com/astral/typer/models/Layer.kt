@@ -399,6 +399,16 @@ abstract class Layer {
         return bounds
     }
 
+    /**
+     * True when this layer has been affected by Erase (committed erase mask/paths or an active
+     * erase stroke). Used to disable Level of Detail & Quality Scaling for erased layers so
+     * zooming does not continuously invalidate/re-scale the erase cache and cause text flickering.
+     */
+    fun hasEraseEffect(): Boolean {
+        val stylable = this as? StylableLayer ?: return false
+        return stylable.eraseMask != null || stylable.erasePaths.isNotEmpty() || stylable.activeErasePath != null
+    }
+
     // Draw the content of the layer
     open fun draw(canvas: Canvas, skipEffects: Boolean = false, viewScale: Float = 1.0f) {
         draw(canvas)

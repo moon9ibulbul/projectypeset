@@ -4611,7 +4611,8 @@ class AstralCanvasView @JvmOverloads constructor(
             if (!member.isVisible) return
             if (previewOriginalInpaint && member is ImageLayer && member.name == "Inpaint Mask") return
             member.isDrawingClippingMask = asMask
-            member.draw(canvas, skipEffects, viewScale)
+            val effectiveViewScale = if (member.hasEraseEffect()) 1.0f else viewScale
+            member.draw(canvas, skipEffects, effectiveViewScale)
             member.isDrawingClippingMask = false
         }
 
@@ -5512,6 +5513,21 @@ class AstralCanvasView @JvmOverloads constructor(
             val eraseTargets = getSelectedLayers().filter { it is com.astral.typer.models.StylableLayer }
             if (eraseTargets.isNotEmpty()) {
                 if (pointerCount >= 2 || currentMode == Mode.PAN_ZOOM) {
+                    if (multiErasePaths.isNotEmpty()) {
+                        val hadMoved = multiErasePoints.values.any { it.size > 1 }
+                        for (target in eraseTargets) {
+                            val stylable = target as com.astral.typer.models.StylableLayer
+                            if (stylable.activeErasePath != null) {
+                                stylable.activeErasePath = null
+                                stylable.eraseDragRevision++
+                            }
+                        }
+                        multiErasePaths.clear()
+                        multiErasePoints.clear()
+                        if (!hadMoved) {
+                            com.astral.typer.utils.UndoManager.discardLastState()
+                        }
+                    }
                     currentMode = Mode.PAN_ZOOM; scaleDetector.onTouchEvent(event); gestureDetector.onTouchEvent(event)
                     if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                         currentMode = Mode.ERASE_LAYER

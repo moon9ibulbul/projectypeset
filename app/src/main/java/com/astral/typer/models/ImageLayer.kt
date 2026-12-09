@@ -450,46 +450,99 @@ class ImageLayer(
         canvas.restore()
     }
 
+    @Transient
+    private var erasedImageCache: Bitmap? = null
+    @Transient
+    private var erasedImageCacheHash: Int = -1
+
     private fun drawContent(canvas: Canvas, w: Float, h: Float) {
         val dest = RectF(0f, 0f, w, h)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             isFilterBitmap = true
         }
-        canvas.drawBitmap(bitmap, null, dest, paint)
 
         val hasTransform = (isWarp && warpMesh != null)
-        if (!hasTransform) {
-            val pad = calculatePadding()
-            // Apply Erase Mask
-            if (eraseMask != null) {
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-                maskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                canvas.drawBitmap(eraseMask!!, -pad, -pad, maskPaint)
-            }
+        val hasErase = !hasTransform && (eraseMask != null || activeErasePath != null)
+        if (!hasErase) {
+            canvas.drawBitmap(bitmap, null, dest, paint)
+            return
+        }
 
-            // Apply active erase path preview
-            if (activeErasePath != null) {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.BLACK
-                    style = Paint.Style.STROKE
-                    strokeWidth = activeEraseSize
-                    alpha = activeEraseOpacity
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                    if (activeEraseHardness < 100) {
-                        val radius = activeEraseSize / 2f
-                        val blur = radius * (1f - (activeEraseHardness / 100f))
-                        if (blur > 0.5f) {
-                            maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        val pad = calculatePadding()
+        val rawW = (w + pad * 2).coerceAtLeast(1f)
+        val rawH = (h + pad * 2).coerceAtLeast(1f)
+        val scale = Math.min(2048f / rawW, 2048f / rawH).coerceAtMost(1f)
+        val bmpW = kotlin.math.ceil((rawW * scale).toDouble()).toInt().coerceIn(1, 2048)
+        val bmpH = kotlin.math.ceil((rawH * scale).toDouble()).toInt().coerceIn(1, 2048)
+
+        val targetHash = listOf(
+            System.identityHashCode(bitmap),
+            eraseDragRevision,
+            erasePaths.size,
+            System.identityHashCode(eraseMask),
+            activeErasePath != null,
+            w, h, pad, scale
+        ).hashCode()
+
+        val cacheValid = erasedImageCache != null && !erasedImageCache!!.isRecycled &&
+                erasedImageCache!!.width == bmpW && erasedImageCache!!.height == bmpH &&
+                erasedImageCacheHash == targetHash
+
+        if (!cacheValid) {
+            if (erasedImageCache == null || erasedImageCache!!.isRecycled ||
+                erasedImageCache!!.width != bmpW || erasedImageCache!!.height != bmpH) {
+                erasedImageCache?.recycle()
+                erasedImageCache = try {
+                    Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+            }
+            val erasedBmp = erasedImageCache
+            if (erasedBmp != null && !erasedBmp.isRecycled) {
+                val c = Canvas(erasedBmp)
+                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                c.save()
+                c.scale(scale, scale)
+                c.translate(pad, pad)
+                c.drawBitmap(bitmap, null, dest, paint)
+                if (eraseMask != null) {
+                    val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    maskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                    c.drawBitmap(eraseMask!!, null, RectF(-pad, -pad, w + pad, h + pad), maskPaint)
+                }
+                if (activeErasePath != null) {
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.BLACK
+                        style = Paint.Style.STROKE
+                        strokeWidth = activeEraseSize
+                        alpha = activeEraseOpacity
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                        if (activeEraseHardness < 100) {
+                            val radius = activeEraseSize / 2f
+                            val blur = radius * (1f - (activeEraseHardness / 100f))
+                            if (blur > 0.5f) {
+                                maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                            }
                         }
                     }
+                    c.save()
+                    c.translate(w / 2f, h / 2f)
+                    c.drawPath(activeErasePath!!, p)
+                    c.restore()
                 }
-                canvas.save()
-                canvas.translate(w / 2f, h / 2f)
-                canvas.drawPath(activeErasePath!!, p)
-                canvas.restore()
+                c.restore()
+                erasedImageCacheHash = targetHash
             }
+        }
+
+        val cached = erasedImageCache
+        if (cached != null && !cached.isRecycled) {
+            canvas.drawBitmap(cached, null, RectF(-pad, -pad, -pad + cached.width / scale, -pad + cached.height / scale), paint)
+        } else {
+            canvas.drawBitmap(bitmap, null, dest, paint)
         }
     }
 
@@ -684,6 +737,7 @@ class ImageLayer(
         c.translate(getWidth() / 2f + pad, getHeight() / 2f + pad)
         c.drawPath(path, p)
         c.restore()
+        erasedImageCacheHash = -1
     }
 
     override fun undoLastErasePath(baseMask: Bitmap?) {
@@ -730,6 +784,7 @@ class ImageLayer(
         }
         c.restore()
         eraseMask = newMask
+        erasedImageCacheHash = -1
     }
 
     override fun clone(): Layer {
