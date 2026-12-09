@@ -238,6 +238,7 @@ class ShapeLayer(
     override var halftoneShape: String = "DOT"
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
+    override var halftoneGradientAngle: Int = 90
 
     @Transient private var deferPostEffectsToHardware: Boolean = false
     @Transient private var suppressShadowsInBase: Boolean = false
@@ -529,6 +530,7 @@ class ShapeLayer(
         result = 31 * result + (textureBitmap?.hashCode() ?: 0)
         result = 31 * result + isHalftoneSecondColor.hashCode()
         result = 31 * result + halftoneSecondColor
+        result = 31 * result + halftoneGradientAngle
         result = 31 * result + deferPostEffectsToHardware.hashCode()
         result = 31 * result + suppressShadowsInBase.hashCode()
         result = 31 * result + drawShadowsOnlyMode.hashCode()
@@ -1585,8 +1587,10 @@ class ShapeLayer(
                             drawTranslateX = -padVal,
                             drawTranslateY = -padVal,
                             isOuter = false,
-                            gradTopY = padVal,
-                            gradBottomY = padVal + h,
+                            gradCenterX = padVal + w * 0.5f,
+                            gradCenterY = padVal + h * 0.5f,
+                            gradHalfW = (w * 0.42f).coerceAtLeast(1f),
+                            gradHalfH = (h * 0.42f).coerceAtLeast(1f),
                             dotsOnly = false,
                             drawInner = drawFillContent
                         )
@@ -2528,9 +2532,10 @@ class ShapeLayer(
                 }
                 TextEffectType.HALFTONE -> {
                     val isOuter = halftoneType == "OUTER"
-                    val halfRange = if (isOuter) halftoneRange * 0.5f else 0f
-                    val gradTopY = if (hasBounds) recordTranslateY - h / 2f - halfRange else recordTranslateY - halfRange
-                    val gradBottomY = if (hasBounds) recordTranslateY + h / 2f + halfRange else recordTranslateY + h + halfRange
+                    val gradCenterX = if (hasBounds) nodeW * 0.5f else recordTranslateX + w * 0.5f
+                    val gradCenterY = if (hasBounds) nodeH * 0.5f else recordTranslateY + h * 0.5f
+                    val gradHalfW = (w * 0.38f).coerceAtLeast(1f)
+                    val gradHalfH = (h * 0.38f).coerceAtLeast(1f)
                     val separateShadow = isOuter && drawShadowsOverlay != null
 
                     com.astral.typer.utils.NewEffectsHelper.applyHalftone(
@@ -2543,8 +2548,10 @@ class ShapeLayer(
                         drawTranslateX = drawTranslateX,
                         drawTranslateY = drawTranslateY,
                         isOuter = isOuter,
-                        gradTopY = gradTopY,
-                        gradBottomY = gradBottomY,
+                        gradCenterX = gradCenterX,
+                        gradCenterY = gradCenterY,
+                        gradHalfW = gradHalfW,
+                        gradHalfH = gradHalfH,
                         dotsOnly = separateShadow,
                         drawInner = drawInner
                     )
@@ -3335,7 +3342,7 @@ class ShapeLayer(
         newLayer.motionBlurWeightMode = motionBlurWeightMode
         newLayer.motionBlurShaderVersion = motionBlurShaderVersion
         newLayer.halftoneDotSize = halftoneDotSize; newLayer.halftoneDotColor = halftoneDotColor; newLayer.halftoneThreshold = halftoneThreshold
-        newLayer.halftoneType = halftoneType; newLayer.halftoneAlpha = halftoneAlpha; newLayer.halftoneRange = halftoneRange; newLayer.halftoneDensity = halftoneDensity; newLayer.halftoneFadingIntensity = halftoneFadingIntensity; newLayer.halftoneShape = halftoneShape; newLayer.isHalftoneSecondColor = isHalftoneSecondColor; newLayer.halftoneSecondColor = halftoneSecondColor; newLayer.neonRadius = neonRadius; newLayer.neonColor = neonColor; newLayer.neonAlpha = neonAlpha; newLayer.neonInnerStrength = neonInnerStrength; newLayer.neonOuterStrength = neonOuterStrength; newLayer.neonKnockout = neonKnockout; newLayer.neonQuality = neonQuality; newLayer.glitchIntensity = glitchIntensity; newLayer.glitchAmount = glitchAmount; newLayer.glitchDistance = glitchDistance; newLayer.glitchDirection = glitchDirection; newLayer.pixelBlockSize = pixelBlockSize; newLayer.chromaticShift = chromaticShift; newLayer.chromaticColors = chromaticColors.clone(); newLayer.chromaticAngle = chromaticAngle; newLayer.chromaticBlur = chromaticBlur; newLayer.effectSeed = effectSeed; newLayer.glitchSeed = glitchSeed; newLayer.decaySeed = decaySeed; newLayer.fieryColor = fieryColor; newLayer.fieryIntensity = fieryIntensity; newLayer.wavyIntensity = wavyIntensity; newLayer.wavyFrequency = wavyFrequency; newLayer.particleSize = particleSize; newLayer.particleSpread = particleSpread; newLayer.particleDissolveAngle = particleDissolveAngle; newLayer.multiGradientColors = multiGradientColors.clone(); newLayer.multiGradientAngle = multiGradientAngle; newLayer.multiGradientPositions = multiGradientPositions?.clone(); newLayer.radialBlurInnerRadius = radialBlurInnerRadius; newLayer.radialBlurMotionStrength = radialBlurMotionStrength
+        newLayer.halftoneType = halftoneType; newLayer.halftoneAlpha = halftoneAlpha; newLayer.halftoneRange = halftoneRange; newLayer.halftoneDensity = halftoneDensity; newLayer.halftoneFadingIntensity = halftoneFadingIntensity; newLayer.halftoneShape = halftoneShape; newLayer.isHalftoneSecondColor = isHalftoneSecondColor; newLayer.halftoneSecondColor = halftoneSecondColor; newLayer.halftoneGradientAngle = halftoneGradientAngle; newLayer.neonRadius = neonRadius; newLayer.neonColor = neonColor; newLayer.neonAlpha = neonAlpha; newLayer.neonInnerStrength = neonInnerStrength; newLayer.neonOuterStrength = neonOuterStrength; newLayer.neonKnockout = neonKnockout; newLayer.neonQuality = neonQuality; newLayer.glitchIntensity = glitchIntensity; newLayer.glitchAmount = glitchAmount; newLayer.glitchDistance = glitchDistance; newLayer.glitchDirection = glitchDirection; newLayer.pixelBlockSize = pixelBlockSize; newLayer.chromaticShift = chromaticShift; newLayer.chromaticColors = chromaticColors.clone(); newLayer.chromaticAngle = chromaticAngle; newLayer.chromaticBlur = chromaticBlur; newLayer.effectSeed = effectSeed; newLayer.glitchSeed = glitchSeed; newLayer.decaySeed = decaySeed; newLayer.fieryColor = fieryColor; newLayer.fieryIntensity = fieryIntensity; newLayer.wavyIntensity = wavyIntensity; newLayer.wavyFrequency = wavyFrequency; newLayer.particleSize = particleSize; newLayer.particleSpread = particleSpread; newLayer.particleDissolveAngle = particleDissolveAngle; newLayer.multiGradientColors = multiGradientColors.clone(); newLayer.multiGradientAngle = multiGradientAngle; newLayer.multiGradientPositions = multiGradientPositions?.clone(); newLayer.radialBlurInnerRadius = radialBlurInnerRadius; newLayer.radialBlurMotionStrength = radialBlurMotionStrength
         newLayer.radialBlurCenterX = radialBlurCenterX; newLayer.radialBlurCenterY = radialBlurCenterY
         newLayer.decaySeed = decaySeed; newLayer.woodScratchSeed = woodScratchSeed
         newLayer.woodScratchIntensity = woodScratchIntensity; newLayer.woodScratchColor = woodScratchColor

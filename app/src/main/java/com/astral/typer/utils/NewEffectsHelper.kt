@@ -555,7 +555,9 @@ object NewEffectsHelper {
         uniform float3 dotColor;
         uniform float useSecondColor;
         uniform float3 secondDotColor;
-        uniform float2 gradYBounds;
+        uniform float2 gradCenter;
+        uniform float2 gradDir;
+        uniform float gradHalfSpan;
         uniform float halftoneType; // 0.0 for INNER, 1.0 for OUTER
         uniform float alpha;
         uniform float range;
@@ -586,9 +588,10 @@ object NewEffectsHelper {
                 (rotCenter.x + rotCenter.y) * INV_SQRT2
             );
 
-            // Optional vertical gradient between primary and second dot color
-            float gradDenom = max(1.0, gradYBounds.y - gradYBounds.x);
-            float gradT = clamp((coord.y - gradYBounds.x) / gradDenom, 0.0, 1.0);
+            // Directional gradient between primary and second dot color anchored tightly to content bounds
+            float gradProj = dot(coord - gradCenter, gradDir);
+            float gradDenom = max(1.0, 2.0 * gradHalfSpan);
+            float gradT = clamp((gradProj + gradHalfSpan) / gradDenom, 0.0, 1.0);
             float3 activeDotColor = (useSecondColor > 0.5) ? mix(dotColor, secondDotColor, gradT) : dotColor;
 
             float maxScale = clamp(threshold * 2.0, 0.25, 1.4);
@@ -697,8 +700,10 @@ object NewEffectsHelper {
         drawTranslateX: Float,
         drawTranslateY: Float,
         isOuter: Boolean,
-        gradTopY: Float,
-        gradBottomY: Float,
+        gradCenterX: Float,
+        gradCenterY: Float,
+        gradHalfW: Float,
+        gradHalfH: Float,
         dotsOnly: Boolean = false,
         drawInner: (Canvas) -> Unit
     ) {
@@ -714,6 +719,11 @@ object NewEffectsHelper {
         val g2 = Color.green(layer.halftoneSecondColor) / 255f
         val b2 = Color.blue(layer.halftoneSecondColor) / 255f
         val useSecond = layer.isHalftoneSecondColor
+
+        val angleRad = Math.toRadians(layer.halftoneGradientAngle.toDouble())
+        val gradDirX = cos(angleRad).toFloat()
+        val gradDirY = sin(angleRad).toFloat()
+        val gradHalfSpan = (kotlin.math.abs(gradDirX) * gradHalfW + kotlin.math.abs(gradDirY) * gradHalfH).coerceAtLeast(1f)
 
         val shapeVal = when (layer.halftoneShape) {
             "SQUARE" -> 1f
@@ -737,7 +747,9 @@ object NewEffectsHelper {
                 shader.setFloatUniform("dotColor", r1, g1, b1)
                 shader.setFloatUniform("useSecondColor", if (useSecond) 1f else 0f)
                 shader.setFloatUniform("secondDotColor", r2, g2, b2)
-                shader.setFloatUniform("gradYBounds", gradTopY, gradBottomY)
+                shader.setFloatUniform("gradCenter", gradCenterX, gradCenterY)
+                shader.setFloatUniform("gradDir", gradDirX, gradDirY)
+                shader.setFloatUniform("gradHalfSpan", gradHalfSpan)
                 shader.setFloatUniform("halftoneType", if (isOuter) 1f else 0f)
                 shader.setFloatUniform("alpha", layer.halftoneAlpha)
                 shader.setFloatUniform("range", layer.halftoneRange)
@@ -779,8 +791,10 @@ object NewEffectsHelper {
             val scaledRange = layer.halftoneRange * cpuScale
             val fadingIntensity = layer.halftoneFadingIntensity
             val halftoneAlpha = layer.halftoneAlpha
-            val scaledGradTop = gradTopY * cpuScale
-            val scaledGradDenom = maxOf(1f, (gradBottomY - gradTopY) * cpuScale)
+            val scaledCenterX = gradCenterX * cpuScale
+            val scaledCenterY = gradCenterY * cpuScale
+            val scaledHalfSpan = gradHalfSpan * cpuScale
+            val scaledGradDenom = maxOf(1f, 2f * scaledHalfSpan)
             val invSqrt2 = 0.70710678f
 
             val r1i = Color.red(layer.halftoneDotColor).toFloat()
@@ -855,12 +869,17 @@ object NewEffectsHelper {
 
             for (y in 0 until bmpH) {
                 val rowBase = y * bmpW
-                val gradT = ((y - scaledGradTop) / scaledGradDenom).coerceIn(0f, 1f)
-                val dotR = if (useSecond) r1i + (r2i - r1i) * gradT else r1i
-                val dotG = if (useSecond) g1i + (g2i - g1i) * gradT else g1i
-                val dotB = if (useSecond) b1i + (b2i - b1i) * gradT else b1i
+                val dyGrad = (y - scaledCenterY) * gradDirY
 
                 for (x in 0 until bmpW) {
+                    val gradT = if (useSecond) {
+                        val proj = (x - scaledCenterX) * gradDirX + dyGrad
+                        ((proj + scaledHalfSpan) / scaledGradDenom).coerceIn(0f, 1f)
+                    } else 0f
+                    val dotR = if (useSecond) r1i + (r2i - r1i) * gradT else r1i
+                    val dotG = if (useSecond) g1i + (g2i - g1i) * gradT else g1i
+                    val dotB = if (useSecond) b1i + (b2i - b1i) * gradT else b1i
+
                     val originalPixel = pixels[rowBase + x]
                     val originalAlpha = (originalPixel ushr 24) / 255f
 

@@ -309,6 +309,7 @@ object ProjectManager {
         var textWeight: Float? = null
         var isHalftoneSecondColor: Boolean? = null
         var halftoneSecondColor: Int? = null
+        var halftoneGradientAngle: Int? = null
     }
 
     data class SessionInfo(
@@ -716,6 +717,7 @@ object ProjectManager {
                         textWeight = layer.textWeight
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
                     })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
@@ -882,6 +884,7 @@ object ProjectManager {
                         noiseEffect = NoiseEffectModel.fromLayer(layer)
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
                     })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
@@ -1720,6 +1723,7 @@ object ProjectManager {
             model.halftoneShape?.let { layer.halftoneShape = it }
             model.isHalftoneSecondColor?.let { layer.isHalftoneSecondColor = it }
             model.halftoneSecondColor?.let { layer.halftoneSecondColor = it }
+            model.halftoneGradientAngle?.let { layer.halftoneGradientAngle = it }
             model.neonRadius?.let { layer.neonRadius = it }
             model.neonColor?.let { layer.neonColor = it }
             model.neonAlpha?.let { layer.neonAlpha = it }
@@ -1943,6 +1947,7 @@ object ProjectManager {
             model.halftoneShape?.let { layer.halftoneShape = it }
             model.isHalftoneSecondColor?.let { layer.isHalftoneSecondColor = it }
             model.halftoneSecondColor?.let { layer.halftoneSecondColor = it }
+            model.halftoneGradientAngle?.let { layer.halftoneGradientAngle = it }
             model.neonRadius?.let { layer.neonRadius = it }
             model.neonColor?.let { layer.neonColor = it }
             model.neonAlpha?.let { layer.neonAlpha = it }
@@ -3649,6 +3654,7 @@ object ProjectManager {
                         textWeight = layer.textWeight
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
                     })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -3807,6 +3813,7 @@ object ProjectManager {
                         noiseEffect = NoiseEffectModel.fromLayer(layer)
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
                     })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"

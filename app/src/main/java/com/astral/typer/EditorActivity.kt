@@ -2468,6 +2468,23 @@ class EditorActivity : AppCompatActivity() {
                     { showColorWheelDialogForProperty(stylableLayer.halftoneSecondColor) { c -> stylableLayer.halftoneSecondColor = c; canvasView.invalidate(); showEffectMenu() } }
                 ))
 
+                val initialGradAngle = stylableLayer.halftoneGradientAngle.coerceIn(0, 360)
+                val sHalftoneGradAngle = createSlider("Gradation Angle: ${initialGradAngle}°", initialGradAngle, 360) {
+                    stylableLayer.halftoneGradientAngle = it
+                    canvasView.invalidate()
+                }
+                val tvHalftoneGradAngle = sHalftoneGradAngle.findViewWithTag<TextView>("SLIDER_LABEL")
+                sHalftoneGradAngle.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.halftoneGradientAngle = p
+                        tvHalftoneGradAngle?.text = "Gradation Angle: ${p}°"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+                secondColorContainer.addView(sHalftoneGradAngle)
+
                 val cbSecondColor = android.widget.CheckBox(this).apply {
                     text = "Second Color (Gradient)"
                     setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))

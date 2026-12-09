@@ -382,6 +382,7 @@ class TextLayer(
     override var halftoneShape: String = "DOT"
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
+    override var halftoneGradientAngle: Int = 90
 
     // Transient flags to separate deferred GPU post-effects and independent shadow/halftone passes
     @Transient private var deferPostEffectsToHardware: Boolean = false
@@ -842,6 +843,7 @@ class TextLayer(
         result = 31 * result + halftoneShape.hashCode()
         result = 31 * result + isHalftoneSecondColor.hashCode()
         result = 31 * result + halftoneSecondColor
+        result = 31 * result + halftoneGradientAngle
         result = 31 * result + deferPostEffectsToHardware.hashCode()
         result = 31 * result + suppressShadowsInBase.hashCode()
         result = 31 * result + drawShadowsOnlyMode.hashCode()
@@ -1536,6 +1538,7 @@ class TextLayer(
         newLayer.halftoneShape = this.halftoneShape
         newLayer.isHalftoneSecondColor = this.isHalftoneSecondColor
         newLayer.halftoneSecondColor = this.halftoneSecondColor
+        newLayer.halftoneGradientAngle = this.halftoneGradientAngle
         newLayer.neonRadius = this.neonRadius
         newLayer.neonColor = this.neonColor
         newLayer.neonAlpha = this.neonAlpha
@@ -4783,8 +4786,10 @@ class TextLayer(
                             drawTranslateX = -padVal,
                             drawTranslateY = -padVal,
                             isOuter = false,
-                            gradTopY = padVal,
-                            gradBottomY = padVal + h,
+                            gradCenterX = padVal + w * 0.5f,
+                            gradCenterY = padVal + h * 0.5f,
+                            gradHalfW = (w * 0.42f).coerceAtLeast(1f),
+                            gradHalfH = (h * 0.42f).coerceAtLeast(1f),
                             dotsOnly = false,
                             drawInner = drawFillContent
                         )
@@ -6040,9 +6045,10 @@ class TextLayer(
                 }
                 TextEffectType.HALFTONE -> {
                     val isOuter = halftoneType == "OUTER"
-                    val halfRange = if (isOuter) halftoneRange * 0.5f else 0f
-                    val gradTopY = if (hasBounds) recordTranslateY - h / 2f - halfRange else recordTranslateY - halfRange
-                    val gradBottomY = if (hasBounds) recordTranslateY + h / 2f + halfRange else recordTranslateY + h + halfRange
+                    val gradCenterX = if (hasBounds) nodeW * 0.5f else recordTranslateX + w * 0.5f
+                    val gradCenterY = if (hasBounds) nodeH * 0.5f else recordTranslateY + h * 0.5f
+                    val gradHalfW = (w * 0.38f).coerceAtLeast(1f)
+                    val gradHalfH = (h * 0.38f).coerceAtLeast(1f)
                     val separateShadow = isOuter && drawShadowsOverlay != null
 
                     com.astral.typer.utils.NewEffectsHelper.applyHalftone(
@@ -6055,8 +6061,10 @@ class TextLayer(
                         drawTranslateX = drawTranslateX,
                         drawTranslateY = drawTranslateY,
                         isOuter = isOuter,
-                        gradTopY = gradTopY,
-                        gradBottomY = gradBottomY,
+                        gradCenterX = gradCenterX,
+                        gradCenterY = gradCenterY,
+                        gradHalfW = gradHalfW,
+                        gradHalfH = gradHalfH,
                         dotsOnly = separateShadow,
                         drawInner = drawInner
                     )

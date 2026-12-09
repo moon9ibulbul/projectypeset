@@ -125,6 +125,7 @@ interface StylableLayer {
     var halftoneShape: String
     var isHalftoneSecondColor: Boolean
     var halftoneSecondColor: Int
+    var halftoneGradientAngle: Int
     var neonRadius: Float
     var neonColor: Int
     var neonAlpha: Float

@@ -190,6 +190,7 @@ class ImageLayer(
     override var halftoneShape: String = "DOT"
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
+    override var halftoneGradientAngle: Int = 90
     override var neonRadius: Float = 30f
     override var neonColor: Int = Color.CYAN
     override var neonAlpha: Float = 1.0f
