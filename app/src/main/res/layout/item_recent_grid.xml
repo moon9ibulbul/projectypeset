@@ -12,7 +12,8 @@
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:duplicateParentState="true">
 
         <!-- Preview Image -->
         <ImageView
@@ -25,6 +26,19 @@
             app:layout_constraintEnd_toEndOf="parent"
             android:scaleType="centerCrop"
             android:background="?attr/appBackgroundColor" />
+
+        <!-- Fluid Stacked Folder Preview -->
+        <com.astral.typer.views.FolderStackThumbnailView
+            android:id="@+id/folderStackPreview"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            android:duplicateParentState="true"
+            android:background="?attr/appBackgroundColor"
+            app:layout_constraintDimensionRatio="1:1"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent" />
 
         <!-- Selection Overlay -->
         <View

@@ -397,11 +397,33 @@ class MainActivity : AppCompatActivity() {
                                 setPadding(8,8,8,8)
                             }
 
-                            val img = ImageView(parent.context).apply {
+                            val thumbContainer = android.widget.FrameLayout(parent.context).apply {
                                 id = View.generateViewId()
                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                                isDuplicateParentStateEnabled = true
+                            }
+
+                            val img = ImageView(parent.context).apply {
+                                id = View.generateViewId()
+                                layoutParams = android.widget.FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
                                 scaleType = ImageView.ScaleType.CENTER_INSIDE // Default for view all
                             }
+
+                            val folderStack = com.astral.typer.views.FolderStackThumbnailView(parent.context).apply {
+                                id = View.generateViewId()
+                                layoutParams = android.widget.FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                isDuplicateParentStateEnabled = true
+                                visibility = View.GONE
+                            }
+
+                            thumbContainer.addView(img)
+                            thumbContainer.addView(folderStack)
 
                             val text = TextView(parent.context).apply {
                                 id = View.generateViewId()
@@ -413,7 +435,7 @@ class MainActivity : AppCompatActivity() {
                                 ellipsize = android.text.TextUtils.TruncateAt.END
                             }
 
-                            layout.addView(img)
+                            layout.addView(thumbContainer)
                             layout.addView(text)
 
                             return object : RecyclerView.ViewHolder(layout) {}
@@ -421,14 +443,18 @@ class MainActivity : AppCompatActivity() {
 
                         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                             val layout = holder.itemView as LinearLayout
-                            val img = layout.getChildAt(0) as ImageView
+                            val thumbContainer = layout.getChildAt(0) as android.widget.FrameLayout
+                            val img = thumbContainer.getChildAt(0) as ImageView
+                            val folderStack = thumbContainer.getChildAt(1) as com.astral.typer.views.FolderStackThumbnailView
                             val text = layout.getChildAt(1) as TextView
 
                             val itemCount = itemCount
                             val isViewAll = position == itemCount - 1
 
                             if (isViewAll) {
-                                                                // View All Card
+                                // View All Card
+                                folderStack.visibility = View.GONE
+                                img.visibility = View.VISIBLE
                                 text.text = "View All"
                                 text.setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@MainActivity, com.astral.typer.R.attr.appTextColorPrimary))
                                 img.setImageResource(android.R.drawable.ic_menu_view)
@@ -439,6 +465,8 @@ class MainActivity : AppCompatActivity() {
                                 }
                             } else if (showSavingCard && position == 0) {
                                 // Saving Placeholder
+                                folderStack.visibility = View.GONE
+                                img.visibility = View.VISIBLE
                                 text.text = "Saving..."
                                 text.setTextColor(Color.YELLOW)
                                 img.setImageResource(android.R.drawable.ic_popup_sync)
@@ -471,25 +499,38 @@ class MainActivity : AppCompatActivity() {
                                     }
 
                                     val isSubFolder = file.isDirectory && !ProjectManager.isProjectDirectory(this@MainActivity, file)
-                                    if (isSubFolder) {
-                                        img.setImageResource(android.R.drawable.ic_menu_directions)
-                                    } else {
-                                        img.setImageResource(android.R.drawable.ic_menu_gallery)
-                                    }
-                                    img.setColorFilter(Color.GRAY)
+                                    val targetTag = file.absolutePath
+                                    img.tag = targetTag
+                                    folderStack.tag = targetTag
 
-                                    // Async Load Thumbnail
-                                    lifecycleScope.launch(Dispatchers.IO) {
-                                        val bmp = if (isSubFolder) {
-                                            ProjectManager.loadFolderThumbnail(this@MainActivity, file)
-                                        } else {
-                                            ProjectManager.loadThumbnail(this@MainActivity, file)
+                                    if (isSubFolder) {
+                                        img.visibility = View.GONE
+                                        folderStack.visibility = View.VISIBLE
+                                        folderStack.clearThumbnails()
+
+                                        lifecycleScope.launch(Dispatchers.IO) {
+                                            val (thumbs, totalCount) = ProjectManager.loadFolderThumbnails(this@MainActivity, file, 4)
+                                            withContext(Dispatchers.Main) {
+                                                if (folderStack.tag == targetTag) {
+                                                    folderStack.setThumbnails(thumbs, totalCount)
+                                                }
+                                            }
                                         }
-                                        withContext(Dispatchers.Main) {
-                                            if (bmp != null) {
-                                                img.setImageBitmap(bmp)
-                                                img.clearColorFilter()
-                                                img.scaleType = ImageView.ScaleType.CENTER_CROP
+                                    } else {
+                                        folderStack.visibility = View.GONE
+                                        img.visibility = View.VISIBLE
+                                        img.setImageResource(android.R.drawable.ic_menu_gallery)
+                                        img.setColorFilter(Color.GRAY)
+
+                                        // Async Load Thumbnail
+                                        lifecycleScope.launch(Dispatchers.IO) {
+                                            val bmp = ProjectManager.loadThumbnail(this@MainActivity, file)
+                                            withContext(Dispatchers.Main) {
+                                                if (bmp != null && !bmp.isRecycled && img.tag == targetTag) {
+                                                    img.setImageBitmap(bmp)
+                                                    img.clearColorFilter()
+                                                    img.scaleType = ImageView.ScaleType.CENTER_CROP
+                                                }
                                             }
                                         }
                                     }

@@ -132,6 +132,26 @@
 
     </FrameLayout>
 
+    <!-- Save / Export Status Badge (opposite zoom indicator, top-right of canvas) -->
+    <TextView
+        android:id="@+id/tvSaveStatusBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="12dp"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp"
+        android:text="Project Saved"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:textColor="#FFFFFFFF"
+        android:elevation="6dp"
+        android:visibility="gone"
+        android:clickable="false"
+        android:focusable="false"
+        app:layout_constraintTop_toTopOf="@id/canvasContainer"
+        app:layout_constraintEnd_toEndOf="@id/canvasContainer" />
+
     <!-- Bottom Menu Container -->
     <FrameLayout
         android:id="@+id/bottomMenuContainer"

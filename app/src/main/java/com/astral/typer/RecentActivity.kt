@@ -22,6 +22,13 @@ import java.io.File
 
 class RecentActivity : AppCompatActivity() {
 
+    companion object {
+        private var pendingMoveFiles: List<File> = emptyList()
+        private var activeRecentInstances: Int = 0
+
+        fun isMoveModeActive(): Boolean = pendingMoveFiles.isNotEmpty()
+    }
+
     private lateinit var recyclerView: RecyclerView
     private lateinit var adapter: RecentGridAdapter
     private var actionMode: ActionMode? = null
@@ -42,6 +49,7 @@ class RecentActivity : AppCompatActivity() {
         }
         ThemeHelper.applyTheme(this)
         super.onCreate(savedInstanceState)
+        activeRecentInstances++
         setContentView(R.layout.activity_recent)
 
         val folderPath = intent.getStringExtra("FOLDER_PATH")
@@ -60,6 +68,13 @@ class RecentActivity : AppCompatActivity() {
             onItemClick = { file ->
                 if (actionMode != null) {
                     toggleSelection(file)
+                } else if (isMoveModeActive()) {
+                    val isSubFolder = file.isDirectory && !ProjectManager.isProjectDirectory(this@RecentActivity, file)
+                    if (isSubFolder) {
+                        openFolder(file)
+                    } else {
+                        Toast.makeText(this@RecentActivity, "Open a folder or tap Paste to move here", Toast.LENGTH_SHORT).show()
+                    }
                 } else {
                     val isSubFolder = file.isDirectory && !ProjectManager.isProjectDirectory(this@RecentActivity, file)
                     if (isSubFolder) {
@@ -70,6 +85,7 @@ class RecentActivity : AppCompatActivity() {
                 }
             },
             onItemLongClick = { file ->
+                if (isMoveModeActive()) return@RecentGridAdapter
                 if (actionMode == null) {
                     actionMode = startSupportActionMode(actionModeCallback)
                 }
@@ -77,8 +93,63 @@ class RecentActivity : AppCompatActivity() {
             }
         )
         recyclerView.adapter = adapter
+    }
 
+    override fun onResume() {
+        super.onResume()
+        updateMoveModeUi()
         loadProjects()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isFinishing && activeRecentInstances <= 1) {
+            pendingMoveFiles = emptyList()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        activeRecentInstances = (activeRecentInstances - 1).coerceAtLeast(0)
+        if (activeRecentInstances == 0) {
+            pendingMoveFiles = emptyList()
+        }
+    }
+
+    private fun updateMoveModeUi() {
+        val baseTitle = currentFolder?.name ?: "Saved Projects"
+        if (isMoveModeActive()) {
+            val count = pendingMoveFiles.size
+            supportActionBar?.title = if (currentFolder != null) baseTitle else "Move ($count)"
+            supportActionBar?.subtitle = if (currentFolder != null) "Move $count ${if (count == 1) "item" else "items"} here" else "Open a folder or tap Paste"
+        } else {
+            supportActionBar?.title = baseTitle
+            supportActionBar?.subtitle = null
+        }
+        invalidateOptionsMenu()
+    }
+
+    private fun pastePendingMoveFiles() {
+        val filesToMove = pendingMoveFiles.toList()
+        if (filesToMove.isEmpty()) {
+            updateMoveModeUi()
+            return
+        }
+        val targetDir = currentFolder
+        lifecycleScope.launch(Dispatchers.IO) {
+            val movedCount = ProjectManager.moveProjects(this@RecentActivity, filesToMove, targetDir)
+            withContext(Dispatchers.Main) {
+                pendingMoveFiles = emptyList()
+                updateMoveModeUi()
+                loadProjects()
+                val msg = if (movedCount > 0) {
+                    "Moved $movedCount ${if (movedCount == 1) "item" else "items"}"
+                } else {
+                    "No items moved (already in this folder)"
+                }
+                Toast.makeText(this@RecentActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun loadProjects() {
@@ -122,19 +193,79 @@ class RecentActivity : AppCompatActivity() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        val moving = isMoveModeActive()
         val isFolder = currentFolder != null
+
+        val addItem = menu.findItem(R.id.action_add)
+        addItem?.isVisible = !moving
+        getThemedDrawable(android.R.drawable.ic_menu_add, 20)?.let { addItem?.icon = it }
+
         val renameItem = menu.findItem(R.id.action_rename)
-        renameItem?.isVisible = isFolder
-        getThemedDrawable(R.drawable.ic_square_pen)?.let { renameItem?.icon = it }
-        menu.findItem(R.id.action_export_pdf)?.isVisible = isFolder
-        menu.findItem(R.id.action_auto_inpaint)?.isVisible = isFolder
+        renameItem?.isVisible = !moving && isFolder
+        getThemedDrawable(R.drawable.ic_square_pen, 20)?.let { renameItem?.icon = it }
+
+        val exportPdfItem = menu.findItem(R.id.action_export_pdf)
+        exportPdfItem?.isVisible = !moving && isFolder
+        getThemedDrawable(android.R.drawable.ic_menu_save, 20)?.let { exportPdfItem?.icon = it }
+
+        val multiExportItem = menu.findItem(R.id.action_multi_export)
+        multiExportItem?.isVisible = !moving && isFolder
+        getThemedDrawable(R.drawable.ic_multi_export, 20)?.let { multiExportItem?.icon = it }
+
+        val autoInpaintItem = menu.findItem(R.id.action_auto_inpaint)
+        autoInpaintItem?.isVisible = !moving && isFolder
+        getThemedDrawable(R.drawable.ic_magic_wand, 20)?.let { autoInpaintItem?.icon = it }
+
+        val pasteItem = menu.findItem(R.id.action_paste)
+        pasteItem?.isVisible = moving
+        getThemedDrawable(R.drawable.ic_content_paste, 20)?.let { pasteItem?.icon = it }
+
+        val cancelMoveItem = menu.findItem(R.id.action_cancel_move)
+        cancelMoveItem?.isVisible = moving
+        getThemedDrawable(R.drawable.ic_close, 20)?.let { cancelMoveItem?.icon = it }
+
+        compactToolbarMenu()
         return true
+    }
+
+    private fun compactToolbarMenu() {
+        val toolbar = findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar) ?: return
+        val density = resources.displayMetrics.density
+        val compactItemWidth = (36 * density).toInt()
+        val compactPadH = (4 * density).toInt()
+        toolbar.post {
+            for (i in 0 until toolbar.childCount) {
+                val menuView = toolbar.getChildAt(i) as? androidx.appcompat.widget.ActionMenuView ?: continue
+                for (j in 0 until menuView.childCount) {
+                    val child = menuView.getChildAt(j)
+                    child.minimumWidth = compactItemWidth
+                    if (child is TextView) {
+                        child.minWidth = compactItemWidth
+                    }
+                    child.setPadding(compactPadH, child.paddingTop, compactPadH, child.paddingBottom)
+                    child.layoutParams?.let { lp ->
+                        lp.width = compactItemWidth
+                        child.layoutParams = lp
+                    }
+                }
+            }
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             android.R.id.home -> {
                 finish()
+                return true
+            }
+            R.id.action_paste -> {
+                pastePendingMoveFiles()
+                return true
+            }
+            R.id.action_cancel_move -> {
+                pendingMoveFiles = emptyList()
+                updateMoveModeUi()
+                Toast.makeText(this, "Move cancelled", Toast.LENGTH_SHORT).show()
                 return true
             }
             R.id.action_add -> {
@@ -151,6 +282,12 @@ class RecentActivity : AppCompatActivity() {
             }
             R.id.action_export_pdf -> {
                 exportFolderToPdf()
+                return true
+            }
+            R.id.action_multi_export -> {
+                currentFolder?.let { folder ->
+                    showMultiExportFormatDialog(listOf(folder))
+                }
                 return true
             }
             R.id.action_auto_inpaint -> {
@@ -647,35 +784,61 @@ class RecentActivity : AppCompatActivity() {
         }
     }
 
-    private fun getThemedDrawable(resId: Int): android.graphics.drawable.Drawable? {
-        val drawable = androidx.core.content.ContextCompat.getDrawable(this, resId)?.mutate()
+    private fun getThemedDrawable(resId: Int, sizeDp: Int = 24): android.graphics.drawable.Drawable? {
+        val drawable = androidx.core.content.ContextCompat.getDrawable(this, resId)?.mutate() ?: return null
         val tintColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
-        if (drawable != null) {
-            androidx.core.graphics.drawable.DrawableCompat.setTint(drawable, tintColor)
+        androidx.core.graphics.drawable.DrawableCompat.setTint(drawable, tintColor)
+        if (sizeDp == 24) return drawable
+        val sizePx = (sizeDp * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        return object : android.graphics.drawable.DrawableWrapper(drawable) {
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
         }
-        return drawable
     }
 
     private fun applyActionModeTheme() {
         val surfaceColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appSurfaceColor)
         val textColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appTextColorPrimary)
         val iconTint = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        val density = resources.displayMetrics.density
+        val compactItemWidth = (36 * density).toInt()
+        val compactPadH = (4 * density).toInt()
         window.decorView.post {
             val actionModeBar = findViewById<View>(androidx.appcompat.R.id.action_mode_bar)
             actionModeBar?.setBackgroundColor(surfaceColor)
             val closeBtn = findViewById<android.widget.ImageView>(androidx.appcompat.R.id.action_mode_close_button)
             closeBtn?.setColorFilter(iconTint, android.graphics.PorterDuff.Mode.SRC_IN)
             if (actionModeBar is android.view.ViewGroup) {
-                fun tintChildren(group: android.view.ViewGroup) {
+                fun styleChildren(group: android.view.ViewGroup) {
+                    val isMenuContainer = group is androidx.appcompat.widget.ActionMenuView
                     for (i in 0 until group.childCount) {
                         when (val child = group.getChildAt(i)) {
-                            is TextView -> child.setTextColor(textColor)
-                            is android.widget.ImageView -> child.setColorFilter(iconTint, android.graphics.PorterDuff.Mode.SRC_IN)
-                            is android.view.ViewGroup -> tintChildren(child)
+                            is TextView -> {
+                                child.setTextColor(textColor)
+                                if (isMenuContainer) {
+                                    child.minWidth = compactItemWidth
+                                    child.minimumWidth = compactItemWidth
+                                    child.setPadding(compactPadH, child.paddingTop, compactPadH, child.paddingBottom)
+                                    child.layoutParams?.let { lp ->
+                                        lp.width = compactItemWidth
+                                        child.layoutParams = lp
+                                    }
+                                } else {
+                                    child.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+                                }
+                            }
+                            is android.widget.ImageView -> {
+                                child.setColorFilter(iconTint, android.graphics.PorterDuff.Mode.SRC_IN)
+                                if (isMenuContainer) {
+                                    child.minimumWidth = compactItemWidth
+                                    child.setPadding(compactPadH, child.paddingTop, compactPadH, child.paddingBottom)
+                                }
+                            }
+                            is android.view.ViewGroup -> styleChildren(child)
                         }
                     }
                 }
-                tintChildren(actionModeBar)
+                styleChildren(actionModeBar)
             }
         }
     }
@@ -684,23 +847,31 @@ class RecentActivity : AppCompatActivity() {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val renameItem = menu.add(0, 4, 0, "Rename")
             renameItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            getThemedDrawable(R.drawable.ic_square_pen)?.let { renameItem.setIcon(it) }
+            getThemedDrawable(R.drawable.ic_square_pen, 20)?.let { renameItem.setIcon(it) }
+
+            val moveItem = menu.add(0, 6, 0, "Move")
+            moveItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            getThemedDrawable(R.drawable.ic_move_item, 20)?.let { moveItem.setIcon(it) }
 
             val autoInpaintItem = menu.add(0, 5, 0, "Auto Inpaint")
             autoInpaintItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            getThemedDrawable(R.drawable.ic_magic_wand)?.let { autoInpaintItem.setIcon(it) }
+            getThemedDrawable(R.drawable.ic_magic_wand, 20)?.let { autoInpaintItem.setIcon(it) }
 
             val shareItem = menu.add(0, 1, 0, "Share")
             shareItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            getThemedDrawable(android.R.drawable.ic_menu_share)?.let { shareItem.setIcon(it) }
+            getThemedDrawable(android.R.drawable.ic_menu_share, 20)?.let { shareItem.setIcon(it) }
+
+            val multiExportItem = menu.add(0, 7, 0, "Multi Export")
+            multiExportItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            getThemedDrawable(R.drawable.ic_multi_export, 20)?.let { multiExportItem.setIcon(it) }
 
             val exportPdfItem = menu.add(0, 3, 0, "Export to PDF")
             exportPdfItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            getThemedDrawable(android.R.drawable.ic_menu_save)?.let { exportPdfItem.setIcon(it) }
+            getThemedDrawable(android.R.drawable.ic_menu_save, 20)?.let { exportPdfItem.setIcon(it) }
 
             val removeItem = menu.add(0, 2, 0, "Remove")
             removeItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            getThemedDrawable(R.drawable.ic_trash)?.let { removeItem.setIcon(it) }
+            getThemedDrawable(R.drawable.ic_trash, 20)?.let { removeItem.setIcon(it) }
 
             applyActionModeTheme()
             return true
@@ -713,6 +884,8 @@ class RecentActivity : AppCompatActivity() {
             menu.findItem(3)?.isVisible = allFolders
             menu.findItem(4)?.isVisible = selectedFiles.size == 1
             menu.findItem(5)?.isVisible = allFolders || allProjects
+            menu.findItem(6)?.isVisible = selectedFiles.isNotEmpty()
+            menu.findItem(7)?.isVisible = selectedFiles.isNotEmpty()
             applyActionModeTheme()
             return true
         }
@@ -751,6 +924,18 @@ class RecentActivity : AppCompatActivity() {
                     }
                     true
                 }
+                6 -> { // Move
+                    pendingMoveFiles = adapter.selectedItems.toList()
+                    mode.finish()
+                    updateMoveModeUi()
+                    true
+                }
+                7 -> { // Multi Export (PNG / JPG / WEBP)
+                    val targets = adapter.selectedItems.toList()
+                    mode.finish()
+                    showMultiExportFormatDialog(targets)
+                    true
+                }
                 else -> false
             }
         }
@@ -758,6 +943,91 @@ class RecentActivity : AppCompatActivity() {
         override fun onDestroyActionMode(mode: ActionMode) {
             adapter.clearSelection()
             actionMode = null
+        }
+    }
+
+    private fun showMultiExportFormatDialog(targets: List<File>) {
+        if (targets.isEmpty()) return
+        val formats = arrayOf("PNG", "JPG", "WEBP")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Multi Export Format")
+            .setItems(formats) { _, which ->
+                runMultiExport(targets, formats[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun runMultiExport(targets: List<File>, formatStr: String) {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_import_loading, null)
+        val progressBar = dialogView.findViewById<android.widget.ProgressBar>(R.id.importProgressBar)
+        val tvStatus = dialogView.findViewById<TextView>(R.id.tvImportStatus)
+        progressBar.isIndeterminate = false
+        progressBar.progress = 0
+        tvStatus.text = "Preparing $formatStr export..."
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Expand folders into their contained project files
+            val exportQueue = mutableListOf<Pair<File, String?>>()
+            for (target in targets) {
+                val isSubFolder = target.isDirectory && !ProjectManager.isProjectDirectory(this@RecentActivity, target)
+                if (isSubFolder) {
+                    val folderProjects = ProjectManager.getRecentProjects(this@RecentActivity, target).filter { f ->
+                        f.name.endsWith(".atd") || (f.isDirectory && ProjectManager.isProjectDirectory(this@RecentActivity, f))
+                    }
+                    for (proj in folderProjects) {
+                        exportQueue.add(Pair(proj, target.name))
+                    }
+                } else {
+                    exportQueue.add(Pair(target, currentFolder?.name))
+                }
+            }
+
+            if (exportQueue.isEmpty()) {
+                withContext(Dispatchers.Main) {
+                    dialog.dismiss()
+                    Toast.makeText(this@RecentActivity, "No projects found to export", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+
+            val total = exportQueue.size
+            var exportedCount = 0
+            withContext(Dispatchers.Main) {
+                progressBar.max = total
+                progressBar.progress = 0
+            }
+
+            for ((index, entry) in exportQueue.withIndex()) {
+                val (projectFile, subFolderName) = entry
+                val displayName = if (projectFile.isDirectory) projectFile.name else projectFile.nameWithoutExtension
+                withContext(Dispatchers.Main) {
+                    progressBar.progress = index
+                    tvStatus.text = "Exporting $formatStr (${index + 1}/$total):\n$displayName..."
+                }
+                if (ProjectManager.exportProjectToImage(this@RecentActivity, projectFile, formatStr, subFolderName)) {
+                    exportedCount++
+                }
+                withContext(Dispatchers.Main) {
+                    progressBar.progress = index + 1
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                dialog.dismiss()
+                if (exportedCount > 0) {
+                    val msg = "Exported $exportedCount/$total $formatStr ${if (exportedCount == 1) "image" else "images"} to Pictures/AstralTyper"
+                    Toast.makeText(this@RecentActivity, msg, Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this@RecentActivity, "Failed to export images", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -1009,6 +1279,8 @@ class RecentActivity : AppCompatActivity() {
             private val selectionOverlay: View = itemView.findViewById(R.id.selectionOverlay)
             private val checkIcon: View = itemView.findViewById(R.id.checkIcon)
             private val previewImage: ImageView = itemView.findViewById(R.id.projectPreview)
+            private val folderStackPreview: com.astral.typer.views.FolderStackThumbnailView =
+                itemView.findViewById(R.id.folderStackPreview)
 
             fun bind(file: File, isSelected: Boolean) {
                 nameText.text = if (file.isDirectory) file.name else file.nameWithoutExtension
@@ -1017,36 +1289,46 @@ class RecentActivity : AppCompatActivity() {
                 checkIcon.visibility = if (isSelected) View.VISIBLE else View.GONE
 
                 // Tag guard against ViewHolder recycling
-                previewImage.tag = file.absolutePath
+                val targetTag = file.absolutePath
+                previewImage.tag = targetTag
+                folderStackPreview.tag = targetTag
                 val isSubFolder = file.isDirectory && !ProjectManager.isProjectDirectory(this@RecentActivity, file)
 
-                // Fast path: synchronous LruCache hit
-                val memCached = ProjectManager.getCachedThumbnail(file, isFolder = isSubFolder)
-                if (memCached != null) {
-                    previewImage.setImageBitmap(memCached)
-                    previewImage.clearColorFilter()
-                    previewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                if (isSubFolder) {
+                    previewImage.visibility = View.INVISIBLE
+                    folderStackPreview.visibility = View.VISIBLE
+                    folderStackPreview.clearThumbnails()
+
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val (thumbs, totalCount) = ProjectManager.loadFolderThumbnails(this@RecentActivity, file, 4)
+                        withContext(Dispatchers.Main) {
+                            if (folderStackPreview.tag == targetTag) {
+                                folderStackPreview.setThumbnails(thumbs, totalCount)
+                            }
+                        }
+                    }
                 } else {
-                    if (isSubFolder) {
-                        previewImage.setImageResource(android.R.drawable.ic_menu_directions)
+                    folderStackPreview.visibility = View.GONE
+                    previewImage.visibility = View.VISIBLE
+
+                    // Fast path: synchronous LruCache hit
+                    val memCached = ProjectManager.getCachedThumbnail(file, isFolder = false)
+                    if (memCached != null) {
+                        previewImage.setImageBitmap(memCached)
+                        previewImage.clearColorFilter()
+                        previewImage.scaleType = ImageView.ScaleType.CENTER_CROP
                     } else {
                         previewImage.setImageResource(android.R.drawable.ic_menu_gallery)
-                    }
-                    previewImage.setColorFilter(Color.DKGRAY)
+                        previewImage.setColorFilter(Color.DKGRAY)
 
-                    // Async Load Thumbnail
-                    val targetTag = file.absolutePath
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val bmp = if (isSubFolder) {
-                            ProjectManager.loadFolderThumbnail(this@RecentActivity, file)
-                        } else {
-                            ProjectManager.loadThumbnail(this@RecentActivity, file)
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (bmp != null && !bmp.isRecycled && previewImage.tag == targetTag) {
-                                previewImage.setImageBitmap(bmp)
-                                previewImage.clearColorFilter()
-                                previewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val bmp = ProjectManager.loadThumbnail(this@RecentActivity, file)
+                            withContext(Dispatchers.Main) {
+                                if (bmp != null && !bmp.isRecycled && previewImage.tag == targetTag) {
+                                    previewImage.setImageBitmap(bmp)
+                                    previewImage.clearColorFilter()
+                                    previewImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                                }
                             }
                         }
                     }
