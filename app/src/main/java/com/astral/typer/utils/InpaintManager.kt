@@ -245,6 +245,56 @@ class InpaintManager(private val context: Context) {
     ): Bitmap? {
         val w = originalBitmap.width
         val h = originalBitmap.height
+        val totalLong = w.toLong() * h.toLong()
+
+        // Guard against OutOfMemoryError on tall webtoons / ultra-large canvases:
+        // Process in vertical bands of at most ~3.5M pixels with 64px overlap padding.
+        if (totalLong > 3_500_000L && h > 512) {
+            val bandHeight = (3_000_000L / w.coerceAtLeast(1)).toInt().coerceIn(512, 2048)
+            val pad = 64
+            val scaledMask = if (maskBitmap.width != w || maskBitmap.height != h) {
+                Bitmap.createScaledBitmap(maskBitmap, w, h, false)
+            } else {
+                maskBitmap
+            }
+
+            val resultBitmap = originalBitmap.copy(Bitmap.Config.ARGB_8888, true)
+            val outCanvas = android.graphics.Canvas(resultBitmap)
+            val totalBands = (h + bandHeight - 1) / bandHeight
+            var bandIdx = 0
+            var y = 0
+
+            try {
+                while (y < h) {
+                    val coreTop = y
+                    val coreBottom = (y + bandHeight).coerceAtMost(h)
+                    val cropTop = (coreTop - pad).coerceAtLeast(0)
+                    val cropBottom = (coreBottom + pad).coerceAtMost(h)
+                    val cropH = cropBottom - cropTop
+
+                    val bandOrig = Bitmap.createBitmap(originalBitmap, 0, cropTop, w, cropH)
+                    val bandMask = Bitmap.createBitmap(scaledMask, 0, cropTop, w, cropH)
+                    val bandResult = inpaintHybrid(bandOrig, bandMask, null)
+
+                    if (bandResult != null && bandResult != bandOrig) {
+                        val srcRect = android.graphics.Rect(0, coreTop - cropTop, w, coreBottom - cropTop)
+                        val dstRect = android.graphics.Rect(0, coreTop, w, coreBottom)
+                        outCanvas.drawBitmap(bandResult, srcRect, dstRect, null)
+                        bandResult.recycle()
+                    }
+                    bandOrig.recycle()
+                    bandMask.recycle()
+
+                    bandIdx++
+                    onProgress?.invoke(bandIdx, totalBands)
+                    y = coreBottom
+                }
+            } finally {
+                if (scaledMask != maskBitmap) scaledMask.recycle()
+            }
+            return resultBitmap
+        }
+
         val total = w * h
 
         val maskPixels = IntArray(total)
@@ -348,23 +398,31 @@ class InpaintManager(private val context: Context) {
             val bgCol = estimateComponentBackground(origPixels, labels, blob, w, h, info.id, ex1, ey1, ex2, ey2, ring, tol, minFrac)
             if (bgCol != null) {
                 // Background is genuinely flat & uniform -> fill component's mask with solid color + 1px dilation
-                val compMask = BooleanArray(total)
+                // Operate only on the blob's local bounding box to avoid O(total) allocations per blob.
+                val lx1 = (info.minX - 1).coerceIn(0, w - 1)
+                val ly1 = (info.minY - 1).coerceIn(0, h - 1)
+                val lx2 = (info.maxX + 1).coerceIn(0, w - 1)
+                val ly2 = (info.maxY + 1).coerceIn(0, h - 1)
+                val lw = lx2 - lx1 + 1
+                val lh = ly2 - ly1 + 1
+                val compMask = BooleanArray(lw * lh)
                 for (y in info.minY..info.maxY) {
                     val yOff = y * w
+                    val lyOff = (y - ly1) * lw
                     for (x in info.minX..info.maxX) {
                         val idx = yOff + x
                         if (grownMask[idx] && labels[idx] == info.id) {
-                            compMask[idx] = true
+                            compMask[lyOff + (x - lx1)] = true
                         }
                     }
                 }
-                val filledMask = dilateBooleanMask(compMask, w, h, 1)
-                for (y in info.minY..info.maxY) {
+                val filledMask = dilateBooleanMask(compMask, lw, lh, 1)
+                for (y in ly1..ly2) {
                     val yOff = y * w
-                    for (x in info.minX..info.maxX) {
-                        val idx = yOff + x
-                        if (filledMask[idx]) {
-                            outPixels[idx] = bgCol
+                    val lyOff = (y - ly1) * lw
+                    for (x in lx1..lx2) {
+                        if (filledMask[lyOff + (x - lx1)]) {
+                            outPixels[yOff + x] = bgCol
                         }
                     }
                 }

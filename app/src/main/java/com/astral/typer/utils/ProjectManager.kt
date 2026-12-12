@@ -4498,34 +4498,8 @@ object ProjectManager {
                 val updatedLayers = projectData.layers.toMutableList()
                 val thumbFile = File(projectDir, "thumbnail.png")
 
-                // 1. Save cleaned background or non-destructive Inpaint Mask layer
-                if (result.inpaintPatchBitmap != null && result.inpaintPatchBounds != null) {
-                    val maskIndex = updatedLayers.size
-                    val maskImageName = "layer_inpaint_mask_${maskIndex}.png"
-                    val maskImageFile = File(imagesDir, maskImageName)
-                    saveBitmap(result.inpaintPatchBitmap, maskImageFile)
-
-                    val maskLayerModel = LayerModel(
-                        type = "IMAGE",
-                        x = result.inpaintPatchBounds.exactCenterX(),
-                        y = result.inpaintPatchBounds.exactCenterY(),
-                        rotation = 0f,
-                        scaleX = 1f,
-                        scaleY = 1f,
-                        isVisible = true,
-                        isLocked = true,
-                        name = "Inpaint Mask",
-                        groupId = com.astral.typer.models.Layer.INPAINT_GROUP_ID,
-                        groupName = com.astral.typer.models.Layer.INPAINT_GROUP_NAME,
-                        opacity = 255,
-                        blendMode = "NORMAL",
-                        isOpacityGradient = false,
-                        opacityStart = 255,
-                        opacityEnd = 0,
-                        opacityAngle = 0,
-                        imagePath = "images/$maskImageName"
-                    )
-
+                // 1. Save cleaned background or non-destructive Inpaint Mask layer(s)
+                if (result.inpaintPatches.isNotEmpty()) {
                     val existingMasks = updatedLayers.filter {
                         it.groupId == com.astral.typer.models.Layer.INPAINT_GROUP_ID
                     }
@@ -4533,26 +4507,58 @@ object ProjectManager {
                         updatedLayers.removeAll(existingMasks)
                         updatedLayers.addAll(0, existingMasks)
                     }
-                    updatedLayers.add(existingMasks.size, maskLayerModel)
-
-                    // Regenerate thumbnail with mask preview
+                    var insertIdx = existingMasks.size
                     val thumbBmp = decodeSampledBitmapFromFile(bgFile, 300, 300)
-                    if (thumbBmp != null) {
-                        val thumbComposite = Bitmap.createBitmap(thumbBmp.width, thumbBmp.height, Bitmap.Config.ARGB_8888)
-                        val thumbCanvas = android.graphics.Canvas(thumbComposite)
+                    val thumbComposite = thumbBmp?.let { Bitmap.createBitmap(it.width, it.height, Bitmap.Config.ARGB_8888) }
+                    val thumbCanvas = thumbComposite?.let { android.graphics.Canvas(it) }
+                    if (thumbBmp != null && thumbCanvas != null) {
                         thumbCanvas.drawBitmap(thumbBmp, 0f, 0f, null)
-                        val sx = thumbBmp.width.toFloat() / bgBitmap.width.toFloat()
-                        val sy = thumbBmp.height.toFloat() / bgBitmap.height.toFloat()
-                        val thumbMatrix = Matrix().apply {
-                            setScale(sx, sy)
-                            preTranslate(result.inpaintPatchBounds.left.toFloat(), result.inpaintPatchBounds.top.toFloat())
+                    }
+
+                    for ((pIdx, patchItem) in result.inpaintPatches.withIndex()) {
+                        val maskImageName = "layer_inpaint_mask_${updatedLayers.size}_$pIdx.png"
+                        val maskImageFile = File(imagesDir, maskImageName)
+                        saveBitmap(patchItem.bitmap, maskImageFile)
+
+                        val maskLayerModel = LayerModel(
+                            type = "IMAGE",
+                            x = patchItem.bounds.exactCenterX(),
+                            y = patchItem.bounds.exactCenterY(),
+                            rotation = 0f,
+                            scaleX = 1f,
+                            scaleY = 1f,
+                            isVisible = true,
+                            isLocked = true,
+                            name = "Inpaint Mask",
+                            groupId = com.astral.typer.models.Layer.INPAINT_GROUP_ID,
+                            groupName = com.astral.typer.models.Layer.INPAINT_GROUP_NAME,
+                            opacity = 255,
+                            blendMode = "NORMAL",
+                            isOpacityGradient = false,
+                            opacityStart = 255,
+                            opacityEnd = 0,
+                            opacityAngle = 0,
+                            imagePath = "images/$maskImageName"
+                        )
+                        updatedLayers.add(insertIdx++, maskLayerModel)
+
+                        if (thumbBmp != null && thumbCanvas != null) {
+                            val sx = thumbBmp.width.toFloat() / bgBitmap.width.toFloat()
+                            val sy = thumbBmp.height.toFloat() / bgBitmap.height.toFloat()
+                            val thumbMatrix = Matrix().apply {
+                                setScale(sx, sy)
+                                preTranslate(patchItem.bounds.left.toFloat(), patchItem.bounds.top.toFloat())
+                            }
+                            thumbCanvas.drawBitmap(patchItem.bitmap, thumbMatrix, null)
                         }
-                        thumbCanvas.drawBitmap(result.inpaintPatchBitmap, thumbMatrix, null)
+                        patchItem.bitmap.recycle()
+                    }
+
+                    if (thumbComposite != null) {
                         saveBitmap(thumbComposite, thumbFile)
                         thumbComposite.recycle()
-                        thumbBmp.recycle()
                     }
-                    result.inpaintPatchBitmap.recycle()
+                    thumbBmp?.recycle()
                 } else if (result.cleanedFullBitmap != null) {
                     saveBitmap(result.cleanedFullBitmap, bgFile)
                     val thumbBmp = decodeSampledBitmapFromFile(bgFile, 300, 300)

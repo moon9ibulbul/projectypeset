@@ -14649,7 +14649,7 @@ class EditorActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main) {
                         progressController.dismiss()
 
-                        if (result.textLayers.isEmpty() && result.inpaintPatchBitmap == null && result.cleanedFullBitmap == null) {
+                        if (result.textLayers.isEmpty() && result.inpaintPatches.isEmpty() && result.cleanedFullBitmap == null) {
                             Toast.makeText(
                                 this@EditorActivity,
                                 "No translatable text detected on this canvas.",
@@ -14663,25 +14663,7 @@ class EditorActivity : AppCompatActivity() {
 
                         // 1. Apply cleaning result
                         val layers = canvasView.getLayers()
-                        if (result.inpaintPatchBitmap != null && result.inpaintPatchBounds != null) {
-                            val maskLayer = com.astral.typer.models.ImageLayer(result.inpaintPatchBitmap, null).apply {
-                                x = result.inpaintPatchBounds.exactCenterX()
-                                y = result.inpaintPatchBounds.exactCenterY()
-                                rotation = 0f
-                                scaleX = 1f
-                                scaleY = 1f
-                                isVisible = true
-                                isLocked = true
-                                name = "Inpaint Mask"
-                                groupId = com.astral.typer.models.Layer.INPAINT_GROUP_ID
-                                groupName = com.astral.typer.models.Layer.INPAINT_GROUP_NAME
-                                opacity = 255
-                                blendMode = "NORMAL"
-                                isOpacityGradient = false
-                                opacityStart = 255
-                                opacityEnd = 0
-                                opacityAngle = 0
-                            }
+                        if (result.inpaintPatches.isNotEmpty()) {
                             val existingMasks = layers.filter {
                                 it.groupId == com.astral.typer.models.Layer.INPAINT_GROUP_ID
                             }
@@ -14689,7 +14671,28 @@ class EditorActivity : AppCompatActivity() {
                                 layers.removeAll(existingMasks)
                                 layers.addAll(0, existingMasks)
                             }
-                            layers.add(existingMasks.size, maskLayer)
+                            var insertIdx = existingMasks.size
+                            for (patchItem in result.inpaintPatches) {
+                                val maskLayer = com.astral.typer.models.ImageLayer(patchItem.bitmap, null).apply {
+                                    x = patchItem.bounds.exactCenterX()
+                                    y = patchItem.bounds.exactCenterY()
+                                    rotation = 0f
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    isVisible = true
+                                    isLocked = true
+                                    name = "Inpaint Mask"
+                                    groupId = com.astral.typer.models.Layer.INPAINT_GROUP_ID
+                                    groupName = com.astral.typer.models.Layer.INPAINT_GROUP_NAME
+                                    opacity = 255
+                                    blendMode = "NORMAL"
+                                    isOpacityGradient = false
+                                    opacityStart = 255
+                                    opacityEnd = 0
+                                    opacityAngle = 0
+                                }
+                                layers.add(insertIdx++, maskLayer)
+                            }
                         } else if (result.cleanedFullBitmap != null) {
                             canvasView.setBackgroundImage(result.cleanedFullBitmap)
                             result.cleanedFullBitmap.recycle()

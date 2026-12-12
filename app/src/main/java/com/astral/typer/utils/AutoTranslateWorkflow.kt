@@ -66,10 +66,14 @@ class AutoTranslateWorkflow(private val context: Context) {
         val totalStrips: Int = 1
     )
 
+    data class InpaintPatch(
+        val bitmap: Bitmap,
+        val bounds: Rect
+    )
+
     data class WorkflowResult(
         val textLayers: List<TextLayer>,
-        val inpaintPatchBitmap: Bitmap?,
-        val inpaintPatchBounds: Rect?,
+        val inpaintPatches: List<InpaintPatch>,
         val cleanedFullBitmap: Bitmap?,
         val dialogueCount: Int,
         val outsideCount: Int,
@@ -241,8 +245,7 @@ class AutoTranslateWorkflow(private val context: Context) {
             onProgress(Progress("Done", "No translatable text found.", 100, totalStrips, totalStrips))
             return@withContext WorkflowResult(
                 textLayers = emptyList(),
-                inpaintPatchBitmap = null,
-                inpaintPatchBounds = null,
+                inpaintPatches = emptyList(),
                 cleanedFullBitmap = null,
                 dialogueCount = 0,
                 outsideCount = 0,
@@ -250,9 +253,9 @@ class AutoTranslateWorkflow(private val context: Context) {
             )
         }
 
-        // Phase 3: Cleaning / Inpainting (progress 65% -> 88%)
-        var inpaintPatchBitmap: Bitmap? = null
-        var inpaintPatchBounds: Rect? = null
+        // Phase 3: Chunked Cleaning / Inpainting (progress 65% -> 88%)
+        // Processes regions in memory-bounded vertical chunks (<= 2048px / <= 3M px) so tall webtoons never OOM.
+        val inpaintPatches = mutableListOf<InpaintPatch>()
         var cleanedFullBitmap: Bitmap? = null
 
         if (config.cleaningEngine != null) {
@@ -276,88 +279,134 @@ class AutoTranslateWorkflow(private val context: Context) {
             )
 
             if (tightPaths.isNotEmpty()) {
-                val unionF = RectF()
-                val tmpF = RectF()
-                for (p in tightPaths) {
-                    p.computeBounds(tmpF, true)
-                    unionF.union(tmpF)
+                // Compute bounds for each path and group into memory-safe vertical chunks
+                data class PathWithBounds(val path: Path, val rect: Rect)
+                val pathEntries = tightPaths.mapNotNull { p ->
+                    val rf = RectF()
+                    p.computeBounds(rf, true)
+                    val r = Rect()
+                    rf.roundOut(r)
+                    r.left = r.left.coerceIn(0, sourceBitmap.width)
+                    r.top = r.top.coerceIn(0, sourceBitmap.height)
+                    r.right = r.right.coerceIn(0, sourceBitmap.width)
+                    r.bottom = r.bottom.coerceIn(0, sourceBitmap.height)
+                    if (r.isEmpty) null else PathWithBounds(p, r)
+                }.sortedBy { it.rect.top }
+
+                val chunks = mutableListOf<Pair<Rect, MutableList<Path>>>()
+                val maxChunkHeight = 2000
+                val maxChunkPixels = 3_000_000L
+
+                for (entry in pathEntries) {
+                    val last = chunks.lastOrNull()
+                    if (last != null) {
+                        val candidateUnion = Rect(last.first)
+                        candidateUnion.union(entry.rect)
+                        val pixels = candidateUnion.width().toLong() * candidateUnion.height().toLong()
+                        if (candidateUnion.height() <= maxChunkHeight && pixels <= maxChunkPixels) {
+                            last.first.set(candidateUnion)
+                            last.second.add(entry.path)
+                            continue
+                        }
+                    }
+                    chunks.add(Pair(Rect(entry.rect), mutableListOf(entry.path)))
                 }
-                val bounds = Rect()
-                unionF.roundOut(bounds)
-                bounds.left = bounds.left.coerceIn(0, sourceBitmap.width)
-                bounds.top = bounds.top.coerceIn(0, sourceBitmap.height)
-                bounds.right = bounds.right.coerceIn(0, sourceBitmap.width)
-                bounds.bottom = bounds.bottom.coerceIn(0, sourceBitmap.height)
 
-                if (!bounds.isEmpty) {
-                    val maskBitmap = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
-                    val maskCanvas = Canvas(maskBitmap)
-                    maskCanvas.drawColor(Color.TRANSPARENT)
-                    maskCanvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
-                    val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        style = Paint.Style.FILL
-                    }
-                    for (path in tightPaths) {
-                        maskCanvas.drawPath(path, maskPaint)
-                    }
+                if (!config.keepMaskLayer && chunks.isNotEmpty()) {
+                    cleanedFullBitmap = sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                }
+                val fullCanvas = cleanedFullBitmap?.let { Canvas(it) }
 
+                inpaintManager.setEngine(config.cleaningEngine)
+                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    style = Paint.Style.FILL
+                }
+                val xferPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                }
+
+                val padPx = 48
+                for ((cIdx, chunk) in chunks.withIndex()) {
+                    coroutineContext.ensureActive()
+                    val (tightRect, chunkPaths) = chunk
+                    val cropBounds = Rect(
+                        (tightRect.left - padPx).coerceIn(0, sourceBitmap.width),
+                        (tightRect.top - padPx).coerceIn(0, sourceBitmap.height),
+                        (tightRect.right + padPx).coerceIn(0, sourceBitmap.width),
+                        (tightRect.bottom + padPx).coerceIn(0, sourceBitmap.height)
+                    )
+                    if (cropBounds.isEmpty) continue
+
+                    val chunkPct = 70 + ((cIdx.toFloat() / chunks.size.coerceAtLeast(1)) * 18f).toInt()
                     onProgress(
                         Progress(
                             phase = "Cleaning",
-                            detail = "Inpainting with ${config.cleaningEngine.name}...",
-                            percent = 74,
+                            detail = "Inpainting chunk ${cIdx + 1}/${chunks.size} (${config.cleaningEngine.name})...",
+                            percent = chunkPct.coerceIn(70, 88),
                             currentStrip = totalStrips,
                             totalStrips = totalStrips
                         )
                     )
 
-                    inpaintManager.setEngine(config.cleaningEngine)
-                    val inpainted = inpaintManager.inpaint(
-                        originalBitmap = sourceBitmap,
-                        maskBitmap = maskBitmap,
-                        bounds = bounds,
-                        onProgress = { done, tot ->
-                            if (tot > 0) {
-                                val pct = 74 + ((done.toFloat() / tot) * 14f).toInt()
-                                onProgress(
-                                    Progress(
-                                        phase = "Cleaning",
-                                        detail = "Inpainting region $done/$tot...",
-                                        percent = pct.coerceIn(74, 88),
-                                        currentStrip = totalStrips,
-                                        totalStrips = totalStrips
-                                    )
-                                )
-                            }
-                        }
+                    val chunkOrig = Bitmap.createBitmap(
+                        sourceBitmap,
+                        cropBounds.left,
+                        cropBounds.top,
+                        cropBounds.width(),
+                        cropBounds.height()
                     )
+                    val chunkMask = Bitmap.createBitmap(
+                        cropBounds.width(),
+                        cropBounds.height(),
+                        Bitmap.Config.ARGB_8888
+                    )
+                    val maskCanvas = Canvas(chunkMask)
+                    maskCanvas.drawColor(Color.TRANSPARENT)
+                    maskCanvas.translate(-cropBounds.left.toFloat(), -cropBounds.top.toFloat())
+                    for (path in chunkPaths) {
+                        maskCanvas.drawPath(path, maskPaint)
+                    }
 
-                    if (inpainted != null) {
+                    val chunkResult = try {
+                        inpaintManager.inpaint(
+                            originalBitmap = chunkOrig,
+                            maskBitmap = chunkMask,
+                            bounds = null
+                        )
+                    } catch (oom: OutOfMemoryError) {
+                        Log.e(TAG, "OOM during chunk ${cIdx + 1} inpainting", oom)
+                        warningMsg = "Cleaning skipped on large chunk due to low memory"
+                        null
+                    } finally {
+                        chunkOrig.recycle()
+                    }
+
+                    if (chunkResult != null) {
                         if (config.keepMaskLayer) {
-                            val patch = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+                            val patch = Bitmap.createBitmap(
+                                cropBounds.width(),
+                                cropBounds.height(),
+                                Bitmap.Config.ARGB_8888
+                            )
                             val patchCanvas = Canvas(patch)
                             patchCanvas.drawColor(Color.TRANSPARENT)
-                            val sc = patchCanvas.save()
-                            patchCanvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
-                            patchCanvas.clipRect(bounds)
-                            patchCanvas.drawBitmap(inpainted, 0f, 0f, null)
-                            val xferPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                            }
-                            patchCanvas.drawBitmap(maskBitmap, bounds.left.toFloat(), bounds.top.toFloat(), xferPaint)
-                            patchCanvas.restoreToCount(sc)
-                            inpainted.recycle()
-
-                            inpaintPatchBitmap = patch
-                            inpaintPatchBounds = bounds
+                            patchCanvas.drawBitmap(chunkResult, 0f, 0f, null)
+                            patchCanvas.drawBitmap(chunkMask, 0f, 0f, xferPaint)
+                            inpaintPatches.add(InpaintPatch(patch, cropBounds))
                         } else {
-                            cleanedFullBitmap = inpainted
+                            fullCanvas?.drawBitmap(
+                                chunkResult,
+                                cropBounds.left.toFloat(),
+                                cropBounds.top.toFloat(),
+                                null
+                            )
                         }
-                    } else {
+                        if (chunkResult != chunkOrig) chunkResult.recycle()
+                    } else if (warningMsg == null) {
                         warningMsg = inpaintManager.lastError ?: "Cleaning skipped (engine returned null)"
                     }
-                    maskBitmap.recycle()
+                    chunkMask.recycle()
                 }
             }
         }
@@ -452,8 +501,7 @@ class AutoTranslateWorkflow(private val context: Context) {
 
         WorkflowResult(
             textLayers = textLayers,
-            inpaintPatchBitmap = inpaintPatchBitmap,
-            inpaintPatchBounds = inpaintPatchBounds,
+            inpaintPatches = inpaintPatches,
             cleanedFullBitmap = cleanedFullBitmap,
             dialogueCount = dialogueCount,
             outsideCount = outsideCount,
