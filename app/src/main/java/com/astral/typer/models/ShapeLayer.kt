@@ -436,6 +436,10 @@ class ShapeLayer(
     @Transient var morphedBmpCache: Bitmap? = null
     @Transient var morphedBmpHash: Int = 0
 
+    @Transient var morphedStrokeMaskBmpCache: Bitmap? = null
+    @Transient var morphedStrokeMaskBmpHash: Int = 0
+    @Transient private var isRenderingOpaqueStrokeMask: Boolean = false
+
     // Dirty-Hash Effect Bitmap Cache (Dual-slot for skipEffects)
     @Transient private var fullEffectBitmapCache: Bitmap? = null
     @Transient private var fullEffectBitmapHash: Int = 0
@@ -454,8 +458,26 @@ class ShapeLayer(
     @Transient var stroke3BmpHash: Int = 0
     @Transient val stroke3Offset = IntArray(2)
 
+    private fun needsOpaqueStrokeMask(): Boolean {
+        if (silhouetteColor != null) return Color.alpha(silhouetteColor!!) < 255
+        if (textureBitmap != null) return true
+        val hasMultiGradient = currentEffect == TextEffectType.MULTI_GRADIENT ||
+                secondaryEffect == TextEffectType.MULTI_GRADIENT ||
+                tertiaryEffect == TextEffectType.MULTI_GRADIENT
+        if (hasMultiGradient) {
+            return multiGradientColors.any { Color.alpha(it) < 255 }
+        }
+        if (isGradient && isGradientText) {
+            if (Color.alpha(gradientStartColor) < 255 || Color.alpha(gradientEndColor) < 255) return true
+            if (hasMiddleColor && Color.alpha(gradientMiddleColor) < 255) return true
+            return false
+        }
+        return Color.alpha(color) < 255
+    }
+
     fun recycleMorphedCaches() {
         morphedBmpCache?.recycle(); morphedBmpCache = null; morphedBmpHash = 0
+        morphedStrokeMaskBmpCache?.recycle(); morphedStrokeMaskBmpCache = null; morphedStrokeMaskBmpHash = 0
         fullEffectBitmapCache?.recycle(); fullEffectBitmapCache = null; fullEffectBitmapHash = 0
         fastEffectBitmapCache?.recycle(); fastEffectBitmapCache = null; fastEffectBitmapHash = 0
         stroke1BmpCache?.recycle(); stroke1BmpCache = null; stroke1BmpHash = 0
@@ -956,17 +978,54 @@ class ShapeLayer(
 
             val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && isDrawingStrokePass
             if (hasStrokes) {
-                    val holeLayerId = canvas.saveLayer(null, null)
+                val useOpaqueMask = needsOpaqueStrokeMask()
+                val strokeSourceBmp = if (useOpaqueMask) {
+                    if (morphedStrokeMaskBmpCache == null || morphedStrokeMaskBmpCache!!.isRecycled ||
+                        morphedStrokeMaskBmpCache!!.width != targetBmpW || morphedStrokeMaskBmpCache!!.height != targetBmpH ||
+                        morphedStrokeMaskBmpHash != shapeHash) {
+                        morphedStrokeMaskBmpCache?.recycle()
+                        morphedStrokeMaskBmpCache = null
+                        try {
+                            val morphedMask = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
+                            val maskCanvas = Canvas(morphedMask)
+                            maskCanvas.scale(qualityScale, qualityScale)
+                            maskCanvas.translate(-bounds.left, -bounds.top)
+                            maskCanvas.save()
+                            maskCanvas.concat(matrix)
+                            maskCanvas.translate(-w / 2f, -h / 2f)
+                            val prevMaskMode = isRenderingOpaqueStrokeMask
+                            isRenderingOpaqueStrokeMask = true
+                            try {
+                                drawContent(maskCanvas, w, h, skipEffects = skipEffects)
+                            } finally {
+                                isRenderingOpaqueStrokeMask = prevMaskMode
+                            }
+                            maskCanvas.restore()
+                            morphedStrokeMaskBmpCache = morphedMask
+                            morphedStrokeMaskBmpHash = shapeHash
+                        } catch (_: OutOfMemoryError) {
+                            morphedStrokeMaskBmpCache?.recycle()
+                            morphedStrokeMaskBmpCache = null
+                            morphedStrokeMaskBmpHash = 0
+                        }
+                    }
+                    morphedStrokeMaskBmpCache ?: morphedBmp
+                } else {
+                    morphedStrokeMaskBmpCache?.recycle(); morphedStrokeMaskBmpCache = null; morphedStrokeMaskBmpHash = 0
+                    morphedBmp
+                }
+                val strokeSourceHash = if (strokeSourceBmp === morphedStrokeMaskBmpCache) shapeHash * 31 + 1 else shapeHash
+
+                val holeLayerId = canvas.saveLayer(null, null)
                 // 3rd stroke
                 if (tripleStrokeWidthToUse > 0f && doubleStrokeWidthToUse > 0f) {
                     val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2) * qualityScale
-                    val stroke3Hash = listOf(shapeHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse, tripleStrokeColor, isGradient, isGradientStroke3).hashCode()
+                    val stroke3Hash = listOf(strokeSourceHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse).hashCode()
                     if (stroke3BmpCache == null || stroke3BmpCache!!.isRecycled || stroke3BmpHash != stroke3Hash) {
                         stroke3BmpCache?.recycle()
-                        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            maskFilter = android.graphics.BlurMaskFilter(Math.max(1f, radius), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        }
-                        stroke3BmpCache = morphedBmp.extractAlpha(blurPaint, stroke3Offset)
+                        stroke3BmpCache = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                            strokeSourceBmp, Math.max(1f, radius), stroke3Offset
+                        )
                         stroke3BmpHash = stroke3Hash
                     }
                     val blurredAlphaBmp = stroke3BmpCache
@@ -986,13 +1045,6 @@ class ShapeLayer(
                                 this.shader = null
                                 color = tripleStrokeColor
                             }
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, 100f, -250f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
                         canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -1004,13 +1056,12 @@ class ShapeLayer(
                 // 2nd stroke
                 if (doubleStrokeWidthToUse > 0f) {
                     val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2) * qualityScale
-                    val stroke2Hash = listOf(shapeHash, strokeWidthToUse, doubleStrokeWidthToUse, doubleStrokeColor, isGradient, isGradientStroke2).hashCode()
+                    val stroke2Hash = listOf(strokeSourceHash, strokeWidthToUse, doubleStrokeWidthToUse).hashCode()
                     if (stroke2BmpCache == null || stroke2BmpCache!!.isRecycled || stroke2BmpHash != stroke2Hash) {
                         stroke2BmpCache?.recycle()
-                        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            maskFilter = android.graphics.BlurMaskFilter(Math.max(1f, radius), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        }
-                        stroke2BmpCache = morphedBmp.extractAlpha(blurPaint, stroke2Offset)
+                        stroke2BmpCache = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                            strokeSourceBmp, Math.max(1f, radius), stroke2Offset
+                        )
                         stroke2BmpHash = stroke2Hash
                     }
                     val blurredAlphaBmp = stroke2BmpCache
@@ -1030,13 +1081,6 @@ class ShapeLayer(
                                 this.shader = null
                                 color = doubleStrokeColor
                             }
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, 100f, -250f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
                         canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -1048,13 +1092,12 @@ class ShapeLayer(
                 // 1st stroke
                 if (strokeWidthToUse > 0f) {
                     val radius = strokeWidthToUse * qualityScale
-                    val stroke1Hash = listOf(shapeHash, strokeWidthToUse, strokeColor, isGradient, isGradientStroke1).hashCode()
+                    val stroke1Hash = listOf(strokeSourceHash, strokeWidthToUse).hashCode()
                     if (stroke1BmpCache == null || stroke1BmpCache!!.isRecycled || stroke1BmpHash != stroke1Hash) {
                         stroke1BmpCache?.recycle()
-                        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            maskFilter = android.graphics.BlurMaskFilter(Math.max(1f, radius), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        }
-                        stroke1BmpCache = morphedBmp.extractAlpha(blurPaint, stroke1Offset)
+                        stroke1BmpCache = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                            strokeSourceBmp, Math.max(1f, radius), stroke1Offset
+                        )
                         stroke1BmpHash = stroke1Hash
                     }
                     val blurredAlphaBmp = stroke1BmpCache
@@ -1074,13 +1117,6 @@ class ShapeLayer(
                                 this.shader = null
                                 color = strokeColor
                             }
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, 100f, -250f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
                         canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -1088,35 +1124,18 @@ class ShapeLayer(
                         canvas.restore()
                     }
                 }
-                // Punch hole (only punch hole if fill color is not fully transparent, or if gradient/silhouette is present)
-                val fillAlpha = if (silhouetteColor != null) {
-                    android.graphics.Color.alpha(silhouetteColor!!)
-                } else if (isGradient) {
-                    255
-                } else {
-                    android.graphics.Color.alpha(color)
+                // Punch hole using opaque silhouette mask so semi-transparent/zero-opacity fill stays hollow
+                val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    isFilterBitmap = true
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
                 }
-                if (fillAlpha > 0) {
-                    val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        isFilterBitmap = true
-                        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
-                        val maxAlpha = fillAlpha.toFloat().coerceAtLeast(1f)
-                        val alphaMultiplier = 255f / maxAlpha
-                        val cm = android.graphics.ColorMatrix(floatArrayOf(
-                            1f, 0f, 0f, 0f, 0f,
-                            0f, 1f, 0f, 0f, 0f,
-                            0f, 0f, 1f, 0f, 0f,
-                            0f, 0f, 0f, alphaMultiplier, 0f
-                        ))
-                        colorFilter = android.graphics.ColorMatrixColorFilter(cm)
-                    }
-                    canvas.save()
-                    canvas.scale(1f / qualityScale, 1f / qualityScale)
-                    canvas.drawBitmap(morphedBmp, bounds.left * qualityScale, bounds.top * qualityScale, erasePaint)
-                    canvas.restore()
-                }
+                canvas.save()
+                canvas.scale(1f / qualityScale, 1f / qualityScale)
+                canvas.drawBitmap(strokeSourceBmp, bounds.left * qualityScale, bounds.top * qualityScale, erasePaint)
+                canvas.restore()
                 canvas.restoreToCount(holeLayerId)
             } else {
+                morphedStrokeMaskBmpCache?.recycle(); morphedStrokeMaskBmpCache = null; morphedStrokeMaskBmpHash = 0
                 stroke1BmpCache?.recycle(); stroke1BmpCache = null; stroke1BmpHash = 0
                 stroke2BmpCache?.recycle(); stroke2BmpCache = null; stroke2BmpHash = 0
                 stroke3BmpCache?.recycle(); stroke3BmpCache = null; stroke3BmpHash = 0
@@ -1178,17 +1197,60 @@ class ShapeLayer(
 
             val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && isDrawingStrokePass
             if (hasStrokes) {
-                    val holeLayerId = canvas.saveLayer(null, null)
+                val useOpaqueMask = needsOpaqueStrokeMask()
+                val strokeSourceBmp = if (useOpaqueMask) {
+                    if (morphedStrokeMaskBmpCache == null || morphedStrokeMaskBmpCache!!.isRecycled ||
+                        morphedStrokeMaskBmpCache!!.width != targetBmpW || morphedStrokeMaskBmpCache!!.height != targetBmpH ||
+                        morphedStrokeMaskBmpHash != shapeHash) {
+                        morphedStrokeMaskBmpCache?.recycle()
+                        morphedStrokeMaskBmpCache = null
+                        try {
+                            val opaqueSrcBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                            try {
+                                val opaqueCanvas = Canvas(opaqueSrcBmp)
+                                opaqueCanvas.scale(qualityScale, qualityScale)
+                                opaqueCanvas.translate(pad, pad)
+                                val prevMaskMode = isRenderingOpaqueStrokeMask
+                                isRenderingOpaqueStrokeMask = true
+                                try {
+                                    drawContent(opaqueCanvas, w, h, skipEffects = skipEffects, viewScale = viewScale)
+                                } finally {
+                                    isRenderingOpaqueStrokeMask = prevMaskMode
+                                }
+                                val morphedMask = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
+                                val maskCanvas = Canvas(morphedMask)
+                                maskCanvas.scale(qualityScale, qualityScale)
+                                maskCanvas.translate(-bounds.left, -bounds.top)
+                                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+                                maskCanvas.drawBitmapMesh(opaqueSrcBmp, meshW, meshH, paddedVerts, 0, null, 0, maskPaint)
+                                morphedStrokeMaskBmpCache = morphedMask
+                                morphedStrokeMaskBmpHash = shapeHash
+                            } finally {
+                                opaqueSrcBmp.recycle()
+                            }
+                        } catch (_: OutOfMemoryError) {
+                            morphedStrokeMaskBmpCache?.recycle()
+                            morphedStrokeMaskBmpCache = null
+                            morphedStrokeMaskBmpHash = 0
+                        }
+                    }
+                    morphedStrokeMaskBmpCache ?: morphedBmp
+                } else {
+                    morphedStrokeMaskBmpCache?.recycle(); morphedStrokeMaskBmpCache = null; morphedStrokeMaskBmpHash = 0
+                    morphedBmp
+                }
+                val strokeSourceHash = if (strokeSourceBmp === morphedStrokeMaskBmpCache) shapeHash * 31 + 1 else shapeHash
+
+                val holeLayerId = canvas.saveLayer(null, null)
                 // 3rd stroke
                 if (tripleStrokeWidthToUse > 0f && doubleStrokeWidthToUse > 0f) {
                     val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2 + tripleStrokeWidthToUse * 2) * qualityScale
-                    val stroke3Hash = listOf(shapeHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse, tripleStrokeColor, isGradient, isGradientStroke3).hashCode()
+                    val stroke3Hash = listOf(strokeSourceHash, strokeWidthToUse, doubleStrokeWidthToUse, tripleStrokeWidthToUse).hashCode()
                     if (stroke3BmpCache == null || stroke3BmpCache!!.isRecycled || stroke3BmpHash != stroke3Hash) {
                         stroke3BmpCache?.recycle()
-                        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            maskFilter = android.graphics.BlurMaskFilter(Math.max(1f, radius), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        }
-                        stroke3BmpCache = morphedBmp.extractAlpha(blurPaint, stroke3Offset)
+                        stroke3BmpCache = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                            strokeSourceBmp, Math.max(1f, radius), stroke3Offset
+                        )
                         stroke3BmpHash = stroke3Hash
                     }
                     val blurredAlphaBmp = stroke3BmpCache
@@ -1208,13 +1270,6 @@ class ShapeLayer(
                                 this.shader = null
                                 color = tripleStrokeColor
                             }
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, 100f, -250f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
                         canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -1226,13 +1281,12 @@ class ShapeLayer(
                 // 2nd stroke
                 if (doubleStrokeWidthToUse > 0f) {
                     val radius = (strokeWidthToUse + doubleStrokeWidthToUse * 2) * qualityScale
-                    val stroke2Hash = listOf(shapeHash, strokeWidthToUse, doubleStrokeWidthToUse, doubleStrokeColor, isGradient, isGradientStroke2).hashCode()
+                    val stroke2Hash = listOf(strokeSourceHash, strokeWidthToUse, doubleStrokeWidthToUse).hashCode()
                     if (stroke2BmpCache == null || stroke2BmpCache!!.isRecycled || stroke2BmpHash != stroke2Hash) {
                         stroke2BmpCache?.recycle()
-                        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            maskFilter = android.graphics.BlurMaskFilter(Math.max(1f, radius), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        }
-                        stroke2BmpCache = morphedBmp.extractAlpha(blurPaint, stroke2Offset)
+                        stroke2BmpCache = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                            strokeSourceBmp, Math.max(1f, radius), stroke2Offset
+                        )
                         stroke2BmpHash = stroke2Hash
                     }
                     val blurredAlphaBmp = stroke2BmpCache
@@ -1252,13 +1306,6 @@ class ShapeLayer(
                                 this.shader = null
                                 color = doubleStrokeColor
                             }
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, 100f, -250f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
                         canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -1270,13 +1317,12 @@ class ShapeLayer(
                 // 1st stroke
                 if (strokeWidthToUse > 0f) {
                     val radius = strokeWidthToUse * qualityScale
-                    val stroke1Hash = listOf(shapeHash, strokeWidthToUse, strokeColor, isGradient, isGradientStroke1).hashCode()
+                    val stroke1Hash = listOf(strokeSourceHash, strokeWidthToUse).hashCode()
                     if (stroke1BmpCache == null || stroke1BmpCache!!.isRecycled || stroke1BmpHash != stroke1Hash) {
                         stroke1BmpCache?.recycle()
-                        val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            maskFilter = android.graphics.BlurMaskFilter(Math.max(1f, radius), android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        }
-                        stroke1BmpCache = morphedBmp.extractAlpha(blurPaint, stroke1Offset)
+                        stroke1BmpCache = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                            strokeSourceBmp, Math.max(1f, radius), stroke1Offset
+                        )
                         stroke1BmpHash = stroke1Hash
                     }
                     val blurredAlphaBmp = stroke1BmpCache
@@ -1296,13 +1342,6 @@ class ShapeLayer(
                                 this.shader = null
                                 color = strokeColor
                             }
-                            val cm = android.graphics.ColorMatrix(floatArrayOf(
-                                1f, 0f, 0f, 0f, 0f,
-                                0f, 1f, 0f, 0f, 0f,
-                                0f, 0f, 1f, 0f, 0f,
-                                0f, 0f, 0f, 100f, -250f
-                            ))
-                            colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                         }
                         canvas.save()
                         canvas.scale(1f / qualityScale, 1f / qualityScale)
@@ -1310,35 +1349,18 @@ class ShapeLayer(
                         canvas.restore()
                     }
                 }
-                // Punch hole (only punch hole if fill color is not fully transparent, or if gradient/silhouette is present)
-                val fillAlpha = if (silhouetteColor != null) {
-                    android.graphics.Color.alpha(silhouetteColor!!)
-                } else if (isGradient) {
-                    255
-                } else {
-                    android.graphics.Color.alpha(color)
+                // Punch hole using opaque silhouette mask so semi-transparent/zero-opacity fill stays hollow
+                val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    isFilterBitmap = true
+                    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
                 }
-                if (fillAlpha > 0) {
-                    val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        isFilterBitmap = true
-                        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
-                        val maxAlpha = fillAlpha.toFloat().coerceAtLeast(1f)
-                        val alphaMultiplier = 255f / maxAlpha
-                        val cm = android.graphics.ColorMatrix(floatArrayOf(
-                            1f, 0f, 0f, 0f, 0f,
-                            0f, 1f, 0f, 0f, 0f,
-                            0f, 0f, 1f, 0f, 0f,
-                            0f, 0f, 0f, alphaMultiplier, 0f
-                        ))
-                        colorFilter = android.graphics.ColorMatrixColorFilter(cm)
-                    }
-                    canvas.save()
-                    canvas.scale(1f / qualityScale, 1f / qualityScale)
-                    canvas.drawBitmap(morphedBmp, bounds.left * qualityScale, bounds.top * qualityScale, erasePaint)
-                    canvas.restore()
-                }
+                canvas.save()
+                canvas.scale(1f / qualityScale, 1f / qualityScale)
+                canvas.drawBitmap(strokeSourceBmp, bounds.left * qualityScale, bounds.top * qualityScale, erasePaint)
+                canvas.restore()
                 canvas.restoreToCount(holeLayerId)
             } else {
+                morphedStrokeMaskBmpCache?.recycle(); morphedStrokeMaskBmpCache = null; morphedStrokeMaskBmpHash = 0
                 stroke1BmpCache?.recycle(); stroke1BmpCache = null; stroke1BmpHash = 0
                 stroke2BmpCache?.recycle(); stroke2BmpCache = null; stroke2BmpHash = 0
                 stroke3BmpCache?.recycle(); stroke3BmpCache = null; stroke3BmpHash = 0
@@ -1354,7 +1376,7 @@ class ShapeLayer(
 
     private fun drawContent(canvas: Canvas, w: Float, h: Float, skipEffects: Boolean = false, viewScale: Float = 1.0f) {
         val gradientShader = getGradientShader(w, h)
-        silhouetteColor = null
+        silhouetteColor = if (isRenderingOpaqueStrokeMask) Color.WHITE else null
         isDrawingShadowPass = false
 
         val drawMain = { targetCanvas: Canvas ->
@@ -1823,7 +1845,7 @@ class ShapeLayer(
                     drawShadows(innerCanvas)
                 }
             } else {
-                if (!isDrawingClippingMask && !skipEffects && !suppressShadows && !suppressShadowsInBase) {
+                if (!isDrawingClippingMask && !skipEffects && !suppressShadows && !suppressShadowsInBase && !isRenderingOpaqueStrokeMask) {
                     drawShadows(innerCanvas)
                 }
 
