@@ -548,4 +548,443 @@ object NewEffectsHelper {
             srcBmp.recycle()
         }
     }
+
+    const val HALFTONE_SHADER = """
+        uniform shader content;
+        uniform float threshold;
+        uniform float3 dotColor;
+        uniform float useSecondColor;
+        uniform float3 secondDotColor;
+        uniform float2 gradCenter;
+        uniform float2 gradDir;
+        uniform float gradHalfSpan;
+        uniform float halftoneType; // 0.0 for INNER, 1.0 for OUTER
+        uniform float alpha;
+        uniform float range;
+        uniform float density;
+        uniform float fadingIntensity;
+        uniform float shapeType; // 0.0 for DOT, 1.0 for SQUARE, 2.0 for LINE
+        uniform float dotsOnly; // 1.0 to emit only outer halftone dots (for independent shadow compositing)
+
+        half4 main(float2 coord) {
+            half4 original = content.eval(coord);
+
+            // Smooth perceptual spacing curve: density 2..100 -> spacing ~38px..3px
+            float dNorm = clamp((density - 2.0) / 98.0, 0.0, 1.0);
+            float spacing = max(2.5, 38.0 * pow(3.0 / 38.0, dNorm));
+
+            // 45-degree rotated classic manga halftone screen grid
+            const float INV_SQRT2 = 0.70710678;
+            float2 rotCoord = float2(
+                (coord.x + coord.y) * INV_SQRT2,
+                (-coord.x + coord.y) * INV_SQRT2
+            );
+            float2 gridPos = floor(rotCoord / spacing);
+            float2 rotCenter = (gridPos + 0.5) * spacing;
+            float2 rel = rotCoord - rotCenter;
+            float dist = length(rel);
+            float2 center = float2(
+                (rotCenter.x - rotCenter.y) * INV_SQRT2,
+                (rotCenter.x + rotCenter.y) * INV_SQRT2
+            );
+
+            // Directional gradient between primary and second dot color anchored tightly to content bounds
+            float gradProj = dot(coord - gradCenter, gradDir);
+            float gradDenom = max(1.0, 2.0 * gradHalfSpan);
+            float gradT = clamp((gradProj + gradHalfSpan) / gradDenom, 0.0, 1.0);
+            float3 activeDotColor = (useSecondColor > 0.5) ? mix(dotColor, secondDotColor, gradT) : dotColor;
+
+            float maxScale = clamp(threshold * 2.0, 0.25, 1.4);
+
+            if (halftoneType < 0.5) {
+                // INNER Halftone
+                if (original.a <= 0.001) {
+                    return half4(0.0);
+                }
+
+                float radius = spacing * 0.42 * maxScale * original.a;
+                float shapeDist = dist;
+                if (shapeType >= 0.5 && shapeType < 1.5) {
+                    shapeDist = max(abs(rel.x), abs(rel.y));
+                } else if (shapeType >= 1.5) {
+                    shapeDist = abs(rel.x);
+                }
+                float shapeCoverage = clamp((radius - shapeDist) / 0.65 + 0.5, 0.0, 1.0);
+
+                if (shapeCoverage > 0.0) {
+                    float dotA = clamp(alpha * shapeCoverage, 0.0, 1.0);
+                    half3 unpremulOrig = original.rgb / max(original.a, 0.0001);
+                    half3 blendedRgb = mix(unpremulOrig, half3(activeDotColor), half(dotA));
+                    return half4(blendedRgb * original.a, original.a);
+                }
+                return original;
+            } else {
+                // OUTER Halftone
+                if (range <= 0.0) {
+                    return (dotsOnly > 0.5) ? half4(0.0) : original;
+                }
+
+                // Evaluate smooth distance from dot cell center to nearest content silhouette
+                float min_dist = range;
+                float centerAlpha = content.eval(center).a;
+                if (centerAlpha >= 0.5) {
+                    min_dist = 0.0;
+                } else {
+                    const int DIR_STEPS = 16;
+                    const int STEP_COUNT = 10;
+                    float stepSize = range / float(STEP_COUNT);
+                    for (int d = 0; d < DIR_STEPS; d++) {
+                        float baseAngle = float(d) * (6.2831853 / float(DIR_STEPS));
+                        for (int s = 1; s <= STEP_COUNT; s++) {
+                            float stepDist = float(s) * stepSize;
+                            if (stepDist >= min_dist) {
+                                break;
+                            }
+                            float angle = baseAngle + mod(float(s), 2.0) * (3.14159265 / float(DIR_STEPS));
+                            float2 sampleCoord = center - float2(cos(angle), sin(angle)) * stepDist;
+                            float sampleAlpha = content.eval(sampleCoord).a;
+                            if (sampleAlpha >= 0.5) {
+                                float refined = max(0.0, stepDist - ((sampleAlpha - 0.5) * 2.0) * stepSize * 0.5);
+                                min_dist = min(min_dist, refined);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (min_dist < range) {
+                    float closeness = clamp(1.0 - (min_dist / range), 0.0, 1.0);
+                    float sizeFade = 1.0;
+                    if (fadingIntensity > 0.0) {
+                        sizeFade = pow(closeness, fadingIntensity);
+                    }
+
+                    // Lush overlapping/kissing dots near text edge that smoothly taper to crisp pinpoints
+                    float radius = spacing * 0.62 * maxScale * sizeFade;
+                    float shapeDist = dist;
+                    if (shapeType >= 0.5 && shapeType < 1.5) {
+                        shapeDist = max(abs(rel.x), abs(rel.y));
+                    } else if (shapeType >= 1.5) {
+                        shapeDist = abs(rel.x);
+                    }
+                    float shapeCoverage = clamp((radius - shapeDist) / 0.65 + 0.5, 0.0, 1.0);
+
+                    if (shapeCoverage > 0.0) {
+                        float alphaFade = (fadingIntensity > 0.0) ? smoothstep(0.0, 0.22, sizeFade) : 1.0;
+                        float finalDotA = clamp(alpha * alphaFade * shapeCoverage, 0.0, 1.0);
+                        half4 shadowDot = half4(half3(activeDotColor) * half(finalDotA), half(finalDotA));
+                        if (dotsOnly > 0.5) {
+                            return shadowDot;
+                        }
+                        return original + shadowDot * (half(1.0) - original.a);
+                    }
+                }
+
+                return (dotsOnly > 0.5) ? half4(0.0) : original;
+            }
+        }
+    """
+
+    fun computeHalftoneSpacing(density: Float): Float {
+        val dNorm = ((density.coerceIn(1f, 100f) - 2f) / 98f).coerceIn(0f, 1f)
+        return (38.0 * Math.pow(3.0 / 38.0, dNorm.toDouble())).toFloat().coerceAtLeast(2.5f)
+    }
+
+    fun applyHalftone(
+        layer: StylableLayer,
+        targetCanvas: Canvas,
+        nodeW: Int,
+        nodeH: Int,
+        recordTranslateX: Float,
+        recordTranslateY: Float,
+        drawTranslateX: Float,
+        drawTranslateY: Float,
+        isOuter: Boolean,
+        gradCenterX: Float,
+        gradCenterY: Float,
+        gradHalfW: Float,
+        gradHalfH: Float,
+        dotsOnly: Boolean = false,
+        drawInner: (Canvas) -> Unit
+    ) {
+        if (nodeW <= 0 || nodeH <= 0) {
+            if (!dotsOnly) drawInner(targetCanvas)
+            return
+        }
+
+        val r1 = Color.red(layer.halftoneDotColor) / 255f
+        val g1 = Color.green(layer.halftoneDotColor) / 255f
+        val b1 = Color.blue(layer.halftoneDotColor) / 255f
+        val r2 = Color.red(layer.halftoneSecondColor) / 255f
+        val g2 = Color.green(layer.halftoneSecondColor) / 255f
+        val b2 = Color.blue(layer.halftoneSecondColor) / 255f
+        val useSecond = layer.isHalftoneSecondColor
+
+        val angleRad = Math.toRadians(layer.halftoneGradientAngle.toDouble())
+        val gradDirX = cos(angleRad).toFloat()
+        val gradDirY = sin(angleRad).toFloat()
+        val gradHalfSpan = (kotlin.math.abs(gradDirX) * gradHalfW + kotlin.math.abs(gradDirY) * gradHalfH).coerceAtLeast(1f)
+
+        val shapeVal = when (layer.halftoneShape) {
+            "SQUARE" -> 1f
+            "LINE" -> 2f
+            else -> 0f
+        }
+
+        var useRenderEffect = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && targetCanvas.isHardwareAccelerated) {
+            try {
+                val node = RenderNode(if (isOuter) "HalftoneOuterNode" else "HalftoneInnerNode")
+                node.setPosition(0, 0, nodeW, nodeH)
+
+                val recordingCanvas = node.beginRecording()
+                recordingCanvas.translate(recordTranslateX, recordTranslateY)
+                drawInner(recordingCanvas)
+                node.endRecording()
+
+                val shader = RuntimeShader(HALFTONE_SHADER)
+                shader.setFloatUniform("threshold", layer.halftoneThreshold)
+                shader.setFloatUniform("dotColor", r1, g1, b1)
+                shader.setFloatUniform("useSecondColor", if (useSecond) 1f else 0f)
+                shader.setFloatUniform("secondDotColor", r2, g2, b2)
+                shader.setFloatUniform("gradCenter", gradCenterX, gradCenterY)
+                shader.setFloatUniform("gradDir", gradDirX, gradDirY)
+                shader.setFloatUniform("gradHalfSpan", gradHalfSpan)
+                shader.setFloatUniform("halftoneType", if (isOuter) 1f else 0f)
+                shader.setFloatUniform("alpha", layer.halftoneAlpha)
+                shader.setFloatUniform("range", layer.halftoneRange)
+                shader.setFloatUniform("density", layer.halftoneDensity.coerceAtLeast(1f))
+                shader.setFloatUniform("fadingIntensity", layer.halftoneFadingIntensity)
+                shader.setFloatUniform("shapeType", shapeVal)
+                shader.setFloatUniform("dotsOnly", if (dotsOnly) 1f else 0f)
+
+                node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+                targetCanvas.save()
+                targetCanvas.translate(drawTranslateX, drawTranslateY)
+                targetCanvas.drawRenderNode(node)
+                targetCanvas.restore()
+                useRenderEffect = true
+            } catch (_: Throwable) {
+                useRenderEffect = false
+            }
+        }
+
+        if (!useRenderEffect) {
+            val maxDim = maxOf(nodeW, nodeH)
+            val cpuScale = if (maxDim > MAX_OFFSCREEN_DIM) MAX_OFFSCREEN_DIM.toFloat() / maxDim.toFloat() else 1f
+            val bmpW = ceil(nodeW * cpuScale).toInt().coerceAtLeast(1)
+            val bmpH = ceil(nodeH * cpuScale).toInt().coerceAtLeast(1)
+
+            val srcBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val srcCanvas = Canvas(srcBmp)
+            srcCanvas.scale(cpuScale, cpuScale)
+            srcCanvas.translate(recordTranslateX, recordTranslateY)
+            drawInner(srcCanvas)
+
+            val total = bmpW * bmpH
+            val pixels = IntArray(total)
+            srcBmp.getPixels(pixels, 0, bmpW, 0, 0, bmpW, bmpH)
+            val outPixels = IntArray(total)
+
+            val spacing = computeHalftoneSpacing(layer.halftoneDensity) * cpuScale
+            val maxScale = (layer.halftoneThreshold * 2f).coerceIn(0.25f, 1.4f)
+            val scaledRange = layer.halftoneRange * cpuScale
+            val fadingIntensity = layer.halftoneFadingIntensity
+            val halftoneAlpha = layer.halftoneAlpha
+            val scaledCenterX = gradCenterX * cpuScale
+            val scaledCenterY = gradCenterY * cpuScale
+            val scaledHalfSpan = gradHalfSpan * cpuScale
+            val scaledGradDenom = maxOf(1f, 2f * scaledHalfSpan)
+            val invSqrt2 = 0.70710678f
+
+            val r1i = Color.red(layer.halftoneDotColor).toFloat()
+            val g1i = Color.green(layer.halftoneDotColor).toFloat()
+            val b1i = Color.blue(layer.halftoneDotColor).toFloat()
+            val r2i = Color.red(layer.halftoneSecondColor).toFloat()
+            val g2i = Color.green(layer.halftoneSecondColor).toFloat()
+            val b2i = Color.blue(layer.halftoneSecondColor).toFloat()
+
+            // For OUTER mode, precompute an O(W*H) 2-pass Chamfer Euclidean distance transform
+            var distMap: FloatArray? = null
+            if (isOuter && scaledRange > 0f) {
+                val inf = scaledRange + 2f
+                val dm = FloatArray(total) { i ->
+                    if ((pixels[i] ushr 24) >= 128) 0f else inf
+                }
+                val diag = 1.41421356f
+                // Forward pass
+                for (y in 0 until bmpH) {
+                    val row = y * bmpW
+                    val prevRow = row - bmpW
+                    for (x in 0 until bmpW) {
+                        var d = dm[row + x]
+                        if (d == 0f) continue
+                        if (x > 0) {
+                            val cand = dm[row + x - 1] + 1f
+                            if (cand < d) d = cand
+                        }
+                        if (y > 0) {
+                            val candUp = dm[prevRow + x] + 1f
+                            if (candUp < d) d = candUp
+                            if (x > 0) {
+                                val candUL = dm[prevRow + x - 1] + diag
+                                if (candUL < d) d = candUL
+                            }
+                            if (x + 1 < bmpW) {
+                                val candUR = dm[prevRow + x + 1] + diag
+                                if (candUR < d) d = candUR
+                            }
+                        }
+                        dm[row + x] = d
+                    }
+                }
+                // Backward pass
+                for (y in bmpH - 1 downTo 0) {
+                    val row = y * bmpW
+                    val nextRow = row + bmpW
+                    for (x in bmpW - 1 downTo 0) {
+                        var d = dm[row + x]
+                        if (d == 0f) continue
+                        if (x + 1 < bmpW) {
+                            val cand = dm[row + x + 1] + 1f
+                            if (cand < d) d = cand
+                        }
+                        if (y + 1 < bmpH) {
+                            val candDn = dm[nextRow + x] + 1f
+                            if (candDn < d) d = candDn
+                            if (x + 1 < bmpW) {
+                                val candDR = dm[nextRow + x + 1] + diag
+                                if (candDR < d) d = candDR
+                            }
+                            if (x > 0) {
+                                val candDL = dm[nextRow + x - 1] + diag
+                                if (candDL < d) d = candDL
+                            }
+                        }
+                        dm[row + x] = d
+                    }
+                }
+                distMap = dm
+            }
+
+            for (y in 0 until bmpH) {
+                val rowBase = y * bmpW
+                val dyGrad = (y - scaledCenterY) * gradDirY
+
+                for (x in 0 until bmpW) {
+                    val gradT = if (useSecond) {
+                        val proj = (x - scaledCenterX) * gradDirX + dyGrad
+                        ((proj + scaledHalfSpan) / scaledGradDenom).coerceIn(0f, 1f)
+                    } else 0f
+                    val dotR = if (useSecond) r1i + (r2i - r1i) * gradT else r1i
+                    val dotG = if (useSecond) g1i + (g2i - g1i) * gradT else g1i
+                    val dotB = if (useSecond) b1i + (b2i - b1i) * gradT else b1i
+
+                    val originalPixel = pixels[rowBase + x]
+                    val originalAlpha = (originalPixel ushr 24) / 255f
+
+                    val rotX = (x + y) * invSqrt2
+                    val rotY = (-x + y) * invSqrt2
+                    val cellX = kotlin.math.floor(rotX / spacing)
+                    val cellY = kotlin.math.floor(rotY / spacing)
+                    val rotCenterX = (cellX + 0.5f) * spacing
+                    val rotCenterY = (cellY + 0.5f) * spacing
+                    val relX = rotX - rotCenterX
+                    val relY = rotY - rotCenterY
+
+                    val shapeDist = when (layer.halftoneShape) {
+                        "SQUARE" -> maxOf(kotlin.math.abs(relX), kotlin.math.abs(relY))
+                        "LINE" -> kotlin.math.abs(relX)
+                        else -> kotlin.math.hypot(relX.toDouble(), relY.toDouble()).toFloat()
+                    }
+
+                    if (!isOuter) {
+                        if (originalAlpha <= 0.001f) continue
+                        val radius = spacing * 0.42f * maxScale * originalAlpha
+                        val shapeCoverage = ((radius - shapeDist) / 0.65f + 0.5f).coerceIn(0f, 1f)
+                        if (shapeCoverage > 0f) {
+                            val dotA = (halftoneAlpha * shapeCoverage).coerceIn(0f, 1f)
+                            val origR = (originalPixel ushr 16) and 0xFF
+                            val origG = (originalPixel ushr 8) and 0xFF
+                            val origB = originalPixel and 0xFF
+
+                            val blendedR = (origR * (1f - dotA) + dotR * dotA).toInt().coerceIn(0, 255)
+                            val blendedG = (origG * (1f - dotA) + dotG * dotA).toInt().coerceIn(0, 255)
+                            val blendedB = (origB * (1f - dotA) + dotB * dotA).toInt().coerceIn(0, 255)
+                            val outA = (originalPixel ushr 24) and 0xFF
+                            outPixels[rowBase + x] = (outA shl 24) or (blendedR shl 16) or (blendedG shl 8) or blendedB
+                        } else {
+                            outPixels[rowBase + x] = originalPixel
+                        }
+                    } else {
+                        if (scaledRange <= 0f || distMap == null) {
+                            outPixels[rowBase + x] = if (dotsOnly) 0 else originalPixel
+                            continue
+                        }
+                        val centerX = ((rotCenterX - rotCenterY) * invSqrt2).toInt().coerceIn(0, bmpW - 1)
+                        val centerY = ((rotCenterX + rotCenterY) * invSqrt2).toInt().coerceIn(0, bmpH - 1)
+                        val minDist = distMap[centerY * bmpW + centerX]
+
+                        if (minDist < scaledRange) {
+                            val closeness = (1f - (minDist / scaledRange)).coerceIn(0f, 1f)
+                            val sizeFade = if (fadingIntensity > 0f) {
+                                Math.pow(closeness.toDouble(), fadingIntensity.toDouble()).toFloat()
+                            } else {
+                                1f
+                            }
+                            val radius = spacing * 0.62f * maxScale * sizeFade
+                            val shapeCoverage = ((radius - shapeDist) / 0.65f + 0.5f).coerceIn(0f, 1f)
+
+                            if (shapeCoverage > 0f) {
+                                val alphaFade = if (fadingIntensity > 0f) {
+                                    val t = (sizeFade / 0.22f).coerceIn(0f, 1f)
+                                    t * t * (3f - 2f * t)
+                                } else {
+                                    1f
+                                }
+                                val finalDotA = (halftoneAlpha * alphaFade * shapeCoverage).coerceIn(0f, 1f)
+                                if (dotsOnly) {
+                                    val outAInt = (finalDotA * 255f + 0.5f).toInt().coerceIn(0, 255)
+                                    outPixels[rowBase + x] = (outAInt shl 24) or
+                                            (dotR.toInt().coerceIn(0, 255) shl 16) or
+                                            (dotG.toInt().coerceIn(0, 255) shl 8) or
+                                            dotB.toInt().coerceIn(0, 255)
+                                } else {
+                                    val outA = (originalAlpha + finalDotA * (1f - originalAlpha)).coerceIn(0f, 1f)
+                                    if (outA > 0.001f) {
+                                        val origR = (originalPixel ushr 16) and 0xFF
+                                        val origG = (originalPixel ushr 8) and 0xFF
+                                        val origB = originalPixel and 0xFF
+                                        val invOrigA = 1f - originalAlpha
+                                        val blendedR = ((origR * originalAlpha + dotR * finalDotA * invOrigA) / outA).toInt().coerceIn(0, 255)
+                                        val blendedG = ((origG * originalAlpha + dotG * finalDotA * invOrigA) / outA).toInt().coerceIn(0, 255)
+                                        val blendedB = ((origB * originalAlpha + dotB * finalDotA * invOrigA) / outA).toInt().coerceIn(0, 255)
+                                        outPixels[rowBase + x] = ((outA * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or
+                                                (blendedR shl 16) or (blendedG shl 8) or blendedB
+                                    }
+                                }
+                            } else {
+                                outPixels[rowBase + x] = if (dotsOnly) 0 else originalPixel
+                            }
+                        } else {
+                            outPixels[rowBase + x] = if (dotsOnly) 0 else originalPixel
+                        }
+                    }
+                }
+            }
+
+            val outBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            outBmp.setPixels(outPixels, 0, bmpW, 0, 0, bmpW, bmpH)
+            targetCanvas.save()
+            targetCanvas.translate(drawTranslateX, drawTranslateY)
+            if (cpuScale != 1f) {
+                targetCanvas.scale(1f / cpuScale, 1f / cpuScale)
+            }
+            targetCanvas.drawBitmap(outBmp, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            targetCanvas.restore()
+
+            srcBmp.recycle()
+            outBmp.recycle()
+        }
+    }
 }

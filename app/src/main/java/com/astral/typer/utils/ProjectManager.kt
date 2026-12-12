@@ -307,6 +307,9 @@ object ProjectManager {
         // Declared in class body to keep LayerModel's synthetic default constructor within the 255-register DEX limit
         var noiseEffect: NoiseEffectModel? = null
         var textWeight: Float? = null
+        var isHalftoneSecondColor: Boolean? = null
+        var halftoneSecondColor: Int? = null
+        var halftoneGradientAngle: Int? = null
     }
 
     data class SessionInfo(
@@ -712,6 +715,9 @@ object ProjectManager {
                     ).apply {
                         noiseEffect = NoiseEffectModel.fromLayer(layer)
                         textWeight = layer.textWeight
+                        isHalftoneSecondColor = layer.isHalftoneSecondColor
+                        halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
                     })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
@@ -874,7 +880,12 @@ object ProjectManager {
                         motionBlurWeightMode = layer.motionBlurWeightMode,
                         motionBlurShaderVersion = layer.motionBlurShaderVersion,
                         isGlobalGradient = layer.isGlobalGradient, globalP1X = layer.globalP1.x, globalP1Y = layer.globalP1.y, globalP2X = layer.globalP2.x, globalP2Y = layer.globalP2.y
-                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
+                    ).apply {
+                        noiseEffect = NoiseEffectModel.fromLayer(layer)
+                        isHalftoneSecondColor = layer.isHalftoneSecondColor
+                        halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
+                    })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
                     saveBitmap(layer.bitmap, File(imagesDir, imgName))
@@ -1710,6 +1721,9 @@ object ProjectManager {
             model.halftoneDensity?.let { layer.halftoneDensity = it }
             model.halftoneFadingIntensity?.let { layer.halftoneFadingIntensity = it }
             model.halftoneShape?.let { layer.halftoneShape = it }
+            model.isHalftoneSecondColor?.let { layer.isHalftoneSecondColor = it }
+            model.halftoneSecondColor?.let { layer.halftoneSecondColor = it }
+            model.halftoneGradientAngle?.let { layer.halftoneGradientAngle = it }
             model.neonRadius?.let { layer.neonRadius = it }
             model.neonColor?.let { layer.neonColor = it }
             model.neonAlpha?.let { layer.neonAlpha = it }
@@ -1931,6 +1945,9 @@ object ProjectManager {
             model.halftoneDensity?.let { layer.halftoneDensity = it }
             model.halftoneFadingIntensity?.let { layer.halftoneFadingIntensity = it }
             model.halftoneShape?.let { layer.halftoneShape = it }
+            model.isHalftoneSecondColor?.let { layer.isHalftoneSecondColor = it }
+            model.halftoneSecondColor?.let { layer.halftoneSecondColor = it }
+            model.halftoneGradientAngle?.let { layer.halftoneGradientAngle = it }
             model.neonRadius?.let { layer.neonRadius = it }
             model.neonColor?.let { layer.neonColor = it }
             model.neonAlpha?.let { layer.neonAlpha = it }
@@ -3635,6 +3652,9 @@ object ProjectManager {
                     ).apply {
                         noiseEffect = NoiseEffectModel.fromLayer(layer)
                         textWeight = layer.textWeight
+                        isHalftoneSecondColor = layer.isHalftoneSecondColor
+                        halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
                     })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -3789,7 +3809,12 @@ object ProjectManager {
                         motionBlurWeightMode = layer.motionBlurWeightMode,
                         motionBlurShaderVersion = layer.motionBlurShaderVersion,
                         isGlobalGradient = layer.isGlobalGradient, globalP1X = layer.globalP1.x, globalP1Y = layer.globalP1.y, globalP2X = layer.globalP2.x, globalP2Y = layer.globalP2.y
-                    ).apply { noiseEffect = NoiseEffectModel.fromLayer(layer) })
+                    ).apply {
+                        noiseEffect = NoiseEffectModel.fromLayer(layer)
+                        isHalftoneSecondColor = layer.isHalftoneSecondColor
+                        halftoneSecondColor = layer.halftoneSecondColor
+                        halftoneGradientAngle = layer.halftoneGradientAngle
+                    })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
                     saveBitmap(layer.bitmap, File(imagesDir, imgName))

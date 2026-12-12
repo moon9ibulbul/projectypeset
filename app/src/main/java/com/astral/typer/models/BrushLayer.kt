@@ -538,6 +538,9 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
     override var halftoneDensity: Float = 10f
     override var halftoneFadingIntensity: Float = 1.0f
     override var halftoneShape: String = "DOT"
+    override var isHalftoneSecondColor: Boolean = false
+    override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
+    override var halftoneGradientAngle: Int = 90
     override var neonRadius: Float = 0f
     override var neonColor: Int = Color.TRANSPARENT
     override var neonAlpha: Float = 1.0f

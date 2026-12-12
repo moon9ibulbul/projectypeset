@@ -430,6 +430,11 @@ object StyleManager {
         val glitchDistance: Float? = 15f,
         val glitchDirection: Float? = 0f
     ) {
+        // Declared in class body to keep StyleModel's synthetic default constructor within the 255-register DEX limit
+        var isHalftoneSecondColor: Boolean? = null
+        var halftoneSecondColor: Int? = null
+        var halftoneGradientAngle: Int? = null
+
         fun getStyleFolderIds(): List<String> {
             if (!folderIds.isNullOrEmpty()) {
                 return folderIds
@@ -630,7 +635,11 @@ object StyleManager {
             glitchAmount = l.glitchAmount,
             glitchDistance = l.glitchDistance,
             glitchDirection = l.glitchDirection
-        )
+        ).apply {
+            isHalftoneSecondColor = l.isHalftoneSecondColor
+            halftoneSecondColor = l.halftoneSecondColor
+            halftoneGradientAngle = l.halftoneGradientAngle
+        }
     }
 
     fun fromModel(context: Context, m: StyleModel): TextLayer {
@@ -810,6 +819,9 @@ object StyleManager {
         m.halftoneDensity?.let { l.halftoneDensity = it }
         m.halftoneFadingIntensity?.let { l.halftoneFadingIntensity = it }
         m.halftoneShape?.let { l.halftoneShape = it }
+        m.isHalftoneSecondColor?.let { l.isHalftoneSecondColor = it }
+        m.halftoneSecondColor?.let { l.halftoneSecondColor = it }
+        m.halftoneGradientAngle?.let { l.halftoneGradientAngle = it }
 
         m.patternName?.let { l.patternName = it }
         m.patternColor?.let { l.patternColor = it }

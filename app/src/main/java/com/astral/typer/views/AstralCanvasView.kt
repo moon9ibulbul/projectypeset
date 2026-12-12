@@ -209,6 +209,27 @@ class AstralCanvasView @JvmOverloads constructor(
     // Mode Flags
     private var isGradationMode = false
     private var isEraseLayerMode = false
+    private var isEraseCursorVisible = false
+    private var eraseCursorScreenX = 0f
+    private var eraseCursorScreenY = 0f
+    private var isEraseCursorEnabledPref = true
+    private var eraseCursorShapePref = "CIRCLE"
+    private val eraseCursorShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+        color = Color.BLACK
+    }
+    private val eraseCursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = Color.WHITE
+    }
+
+    private fun refreshEraseCursorPrefs() {
+        val prefs = context.getSharedPreferences("settings_prefs", Context.MODE_PRIVATE)
+        isEraseCursorEnabledPref = prefs.getBoolean("enable_erase_cursor", true)
+        eraseCursorShapePref = prefs.getString("erase_cursor_shape", "CIRCLE") ?: "CIRCLE"
+    }
     var pendingGradientStart: Int = Color.RED
     var pendingGradientEnd: Int = Color.BLUE
     var pendingHasMiddleColor: Boolean = false
@@ -2593,6 +2614,7 @@ class AstralCanvasView @JvmOverloads constructor(
         }
         isEraseLayerMode = enabled
         if (enabled) {
+            refreshEraseCursorPrefs()
             currentMode = Mode.ERASE_LAYER
             val brushLayer = selectedLayer as? com.astral.typer.models.BrushLayer
             if (brushLayer != null) {
@@ -2603,6 +2625,7 @@ class AstralCanvasView @JvmOverloads constructor(
                 savedBrushPreset = brushLayer.activePreset
             }
         } else {
+            isEraseCursorVisible = false
             if (currentMode == Mode.ERASE_LAYER) {
                 currentMode = Mode.NONE
             }
@@ -4482,6 +4505,38 @@ class AstralCanvasView @JvmOverloads constructor(
             canvas.drawCircle(cx, cy, radius, pCircle)
         }
 
+        // Draw Erase Visual Tap Cursor in Screen Space (follows finger, scales dynamically with zoom & erase size)
+        if (isEraseLayerMode && isEraseCursorVisible && isEraseCursorEnabledPref) {
+            val viewScale = getCurrentViewScale().coerceAtLeast(0.01f)
+            val layerScale = selectedLayer?.let { l ->
+                if (l is com.astral.typer.models.BrushLayer) 1f
+                else ((kotlin.math.abs(l.scaleX) + kotlin.math.abs(l.scaleY)) / 2f).coerceAtLeast(0.01f)
+            } ?: 1f
+            val radius = ((layerEraseSize / 2f) * layerScale * viewScale).coerceAtLeast(3f)
+            val tx = eraseCursorScreenX
+            val ty = eraseCursorScreenY
+
+            if (eraseCursorShapePref == "CROSSHAIR") {
+                val armLen = radius.coerceAtLeast(10f * resources.displayMetrics.density)
+                val gap = (radius * 0.25f).coerceIn(3f, 10f * resources.displayMetrics.density)
+                // Horizontal left & right arms
+                canvas.drawLine(tx - armLen, ty, tx - gap, ty, eraseCursorShadowPaint)
+                canvas.drawLine(tx + gap, ty, tx + armLen, ty, eraseCursorShadowPaint)
+                // Vertical top & bottom arms
+                canvas.drawLine(tx, ty - armLen, tx, ty - gap, eraseCursorShadowPaint)
+                canvas.drawLine(tx, ty + gap, tx, ty + armLen, eraseCursorShadowPaint)
+
+                canvas.drawLine(tx - armLen, ty, tx - gap, ty, eraseCursorStrokePaint)
+                canvas.drawLine(tx + gap, ty, tx + armLen, ty, eraseCursorStrokePaint)
+                canvas.drawLine(tx, ty - armLen, tx, ty - gap, eraseCursorStrokePaint)
+                canvas.drawLine(tx, ty + gap, tx, ty + armLen, eraseCursorStrokePaint)
+            } else {
+                // Default: Hollow circle (lingkaran bolong di tengah)
+                canvas.drawCircle(tx, ty, radius, eraseCursorShadowPaint)
+                canvas.drawCircle(tx, ty, radius, eraseCursorStrokePaint)
+            }
+        }
+
         // Draw Grid Lines (Screen Space)
         if (showVerticalCenterLine) {
             val pts = floatArrayOf(canvasWidth / 2f, 0f, canvasWidth / 2f, canvasHeight.toFloat())
@@ -5459,6 +5514,7 @@ class AstralCanvasView @JvmOverloads constructor(
                         com.astral.typer.utils.UndoManager.discardLastState()
                     }
                 }
+                isEraseCursorVisible = false
                 currentMode = Mode.PAN_ZOOM
                 scaleDetector.onTouchEvent(event)
                 gestureDetector.onTouchEvent(event)
@@ -5471,6 +5527,10 @@ class AstralCanvasView @JvmOverloads constructor(
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    refreshEraseCursorPrefs()
+                    isEraseCursorVisible = true
+                    eraseCursorScreenX = event.x
+                    eraseCursorScreenY = event.y
                     currentMode = Mode.NONE
                     com.astral.typer.utils.UndoManager.saveState(layers)
 
@@ -5485,6 +5545,9 @@ class AstralCanvasView @JvmOverloads constructor(
                     invalidate()
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    isEraseCursorVisible = true
+                    eraseCursorScreenX = event.x
+                    eraseCursorScreenY = event.y
                     brushLayer.brushSize = layerEraseSize
                     brushLayer.brushHardness = layerEraseHardness / 100f
                     brushLayer.brushOpacity = layerEraseOpacity
@@ -5499,6 +5562,7 @@ class AstralCanvasView @JvmOverloads constructor(
                     invalidate()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isEraseCursorVisible = false
                     brushLayer.endStroke()
                     currentMode = Mode.ERASE_LAYER
                     invalidate()
@@ -5513,6 +5577,7 @@ class AstralCanvasView @JvmOverloads constructor(
             val eraseTargets = getSelectedLayers().filter { it is com.astral.typer.models.StylableLayer }
             if (eraseTargets.isNotEmpty()) {
                 if (pointerCount >= 2 || currentMode == Mode.PAN_ZOOM) {
+                    isEraseCursorVisible = false
                     if (multiErasePaths.isNotEmpty()) {
                         val hadMoved = multiErasePoints.values.any { it.size > 1 }
                         for (target in eraseTargets) {
@@ -5554,6 +5619,10 @@ class AstralCanvasView @JvmOverloads constructor(
 
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        refreshEraseCursorPrefs()
+                        isEraseCursorVisible = true
+                        eraseCursorScreenX = event.x
+                        eraseCursorScreenY = event.y
                         com.astral.typer.utils.UndoManager.saveState(layers)
                         multiErasePaths.clear()
                         multiErasePoints.clear()
@@ -5576,8 +5645,12 @@ class AstralCanvasView @JvmOverloads constructor(
                             stylable.eraseDragRevision++
                             erasePaintFor(target)
                         }
+                        invalidate()
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        isEraseCursorVisible = true
+                        eraseCursorScreenX = event.x
+                        eraseCursorScreenY = event.y
                         val historySize = event.historySize
                         for (target in eraseTargets) {
                             val path = multiErasePaths[target] ?: continue
@@ -5600,6 +5673,7 @@ class AstralCanvasView @JvmOverloads constructor(
                         invalidate()
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        isEraseCursorVisible = false
                         for (target in eraseTargets) {
                             val stylable = target as com.astral.typer.models.StylableLayer
                             val path = multiErasePaths[target]
