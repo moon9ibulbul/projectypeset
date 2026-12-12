@@ -244,6 +244,49 @@
                         </LinearLayout>
                     </LinearLayout>
 
+                    <!-- Auto Translate (AI) Quick Action -->
+                    <LinearLayout
+                        android:id="@+id/btnAutoTranslate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:background="@drawable/bg_panel_dynamic"
+                        android:padding="12dp"
+                        android:layout_marginBottom="12dp"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:src="@drawable/ic_languages"
+                            app:tint="?attr/appIconTint"
+                            android:layout_marginEnd="10dp"/>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Auto Translate (AI)"
+                                android:textColor="?attr/appTextColorPrimary"
+                                android:textSize="15sp"
+                                android:textStyle="bold"/>
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Detect, clean &amp; typeset editable layers"
+                                android:textColor="?attr/appTextColorSecondary"
+                                android:textSize="11sp"/>
+                        </LinearLayout>
+                    </LinearLayout>
+
                     <!-- Icons for Load RAW & Settings (Side by side) -->
                     <LinearLayout
                         android:layout_width="match_parent"

@@ -298,8 +298,8 @@ class LaMaProcessor(private val context: Context) {
         val cropImage = Bitmap.createBitmap(originalImage, cropRect.left, cropRect.top, cropW, cropH)
         val rawCropMask = Bitmap.createBitmap(originalMask, cropRect.left, cropRect.top, cropW, cropH)
 
-        // AstralCleaner pre-dilation (+1px): eat away font anti-aliasing edges before sending to LaMa
-        val cropMask = dilateMaskBitmap(rawCropMask, 1)
+        // Pre-dilation (+2px): eat away anti-aliasing edges and stroke halos before sending to LaMa
+        val cropMask = dilateMaskBitmap(rawCropMask, 2)
         if (cropMask != rawCropMask) {
             rawCropMask.recycle()
         }

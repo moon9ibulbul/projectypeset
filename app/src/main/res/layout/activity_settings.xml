@@ -1091,6 +1091,241 @@
                     android:layout_marginTop="8dp"
                     android:layout_marginBottom="12dp"/>
 
+                <!-- Auto Translate (OpenAI-Compatible API) -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Auto Translate (OpenAI-Compatible API)"
+                    android:textColor="?attr/appTextColorSecondary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="4dp"/>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Configure any OpenAI-compatible Vision or Text LLM (OpenAI, Gemini, OpenRouter, Qwen, DeepSeek, Ollama). Keys stay on this device."
+                    android:textColor="?attr/appTextColorSecondary"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="8dp"/>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Provider Preset"
+                    android:textColor="?attr/appTextColorSecondary"
+                    android:textSize="12sp"/>
+
+                <Spinner
+                    android:id="@+id/spinnerAutoTranslateProvider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="?attr/appIconTint"
+                    android:layout_marginBottom="8dp"/>
+
+                <EditText
+                    android:id="@+id/etAutoTranslateBaseUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="Base URL (e.g. https://api.openai.com/v1)"
+                    android:inputType="textUri"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:textColorHint="?attr/appTextColorSecondary"
+                    android:textSize="14sp"
+                    android:importantForAutofill="no"/>
+
+                <EditText
+                    android:id="@+id/etAutoTranslateApiKey"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:hint="API Key"
+                    android:inputType="textPassword"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:textColorHint="?attr/appTextColorSecondary"
+                    android:textSize="14sp"
+                    android:importantForAutofill="no"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="6dp">
+
+                    <EditText
+                        android:id="@+id/etAutoTranslateModel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Model ID (e.g. gemini-2.5-flash)"
+                        android:inputType="textUri"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textColorHint="?attr/appTextColorSecondary"
+                        android:textSize="14sp"
+                        android:importantForAutofill="no"/>
+
+                    <Button
+                        android:id="@+id/btnFetchAutoTranslateModels"
+                        style="@style/Widget.MaterialComponents.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Fetch"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="10dp"/>
+                </LinearLayout>
+
+                <CheckBox
+                    android:id="@+id/cbAutoTranslateIsVision"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Model supports Vision (image input)"
+                    android:checked="true"
+                    android:textColor="?attr/appTextColorPrimary"/>
+
+                <!-- Optional Separate OCR Vision Endpoint (for text-only models like DeepSeek) -->
+                <LinearLayout
+                    android:id="@+id/layoutAutoTranslateOcrFields"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    android:paddingStart="12dp"
+                    android:paddingVertical="6dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="OCR Vision Endpoint (for reading text before text-only LLM translates)"
+                        android:textColor="?attr/appTextColorSecondary"
+                        android:textSize="11sp"
+                        android:layout_marginBottom="4dp"/>
+
+                    <EditText
+                        android:id="@+id/etAutoTranslateOcrBaseUrl"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="OCR Base URL (e.g. Gemini/OpenRouter)"
+                        android:inputType="textUri"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textColorHint="?attr/appTextColorSecondary"
+                        android:textSize="13sp"
+                        android:importantForAutofill="no"/>
+
+                    <EditText
+                        android:id="@+id/etAutoTranslateOcrApiKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:hint="OCR API Key"
+                        android:inputType="textPassword"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textColorHint="?attr/appTextColorSecondary"
+                        android:textSize="13sp"
+                        android:importantForAutofill="no"/>
+
+                    <EditText
+                        android:id="@+id/etAutoTranslateOcrModel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:hint="OCR Vision Model ID (e.g. gemini-2.5-flash)"
+                        android:inputType="textUri"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textColorHint="?attr/appTextColorSecondary"
+                        android:textSize="13sp"
+                        android:importantForAutofill="no"/>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="6dp">
+
+                    <EditText
+                        android:id="@+id/etAutoTranslateTargetLang"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Target Language (Indonesian)"
+                        android:inputType="text"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textColorHint="?attr/appTextColorSecondary"
+                        android:textSize="14sp"
+                        android:layout_marginEnd="6dp"
+                        android:importantForAutofill="no"/>
+
+                    <EditText
+                        android:id="@+id/etAutoTranslateTone"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="Tone (Natural Comic)"
+                        android:inputType="text"
+                        android:textColor="?attr/appTextColorPrimary"
+                        android:textColorHint="?attr/appTextColorSecondary"
+                        android:textSize="14sp"
+                        android:layout_marginStart="6dp"
+                        android:importantForAutofill="no"/>
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etAutoTranslateGlossary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:hint="Glossary / Character Names (optional, one per line)"
+                    android:inputType="textMultiLine"
+                    android:minLines="2"
+                    android:maxLines="4"
+                    android:gravity="top"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:textColorHint="?attr/appTextColorSecondary"
+                    android:textSize="13sp"
+                    android:importantForAutofill="no"/>
+
+                <EditText
+                    android:id="@+id/etAutoTranslateCustomPrompt"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:hint="Custom System Instructions (optional)"
+                    android:inputType="textMultiLine"
+                    android:minLines="2"
+                    android:maxLines="4"
+                    android:gravity="top"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:textColorHint="?attr/appTextColorSecondary"
+                    android:textSize="13sp"
+                    android:importantForAutofill="no"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="8dp">
+
+                    <Button
+                        android:id="@+id/btnTestAutoTranslateApi"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Test Connection"/>
+
+                    <TextView
+                        android:id="@+id/tvAutoTranslateTestStatus"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="10dp"
+                        android:text=""
+                        android:textSize="12sp"
+                        android:textColor="?attr/appTextColorSecondary"/>
+                </LinearLayout>
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"

@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:background="?attr/appSurfaceColor">
+
+        <!-- API Status Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/bg_panel_dynamic"
+            android:padding="10dp"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvAutoTranslateApiSummary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Model: gemini-2.5-flash"
+                    android:textColor="?attr/appTextColorPrimary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvAutoTranslateLangSummary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Target: Indonesian • Natural Comic"
+                    android:textColor="?attr/appTextColorSecondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnOpenAutoTranslateApiSettings"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="API Setup"
+                android:textSize="12sp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp" />
+        </LinearLayout>
+
+        <!-- Detection Mode -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Detection Mode"
+            android:textColor="?attr/appTextColorSecondary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="4dp" />
+
+        <Spinner
+            android:id="@+id/spinnerAtDetectionMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:backgroundTint="?attr/appIconTint"
+            android:layout_marginBottom="12dp" />
+
+        <!-- Cleaning Engine -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Text Cleaning Engine"
+            android:textColor="?attr/appTextColorSecondary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="4dp" />
+
+        <Spinner
+            android:id="@+id/spinnerAtCleaningEngine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:backgroundTint="?attr/appIconTint"
+            android:layout_marginBottom="10dp" />
+
+        <!-- Options -->
+        <CheckBox
+            android:id="@+id/cbAtIncludeOutside"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Include text outside speech bubbles"
+            android:checked="true"
+            android:textSize="13sp"
+            android:textColor="?attr/appTextColorPrimary" />
+
+        <CheckBox
+            android:id="@+id/cbAtIncludeSfx"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Include sound effects (SFX)"
+            android:checked="false"
+            android:textSize="13sp"
+            android:textColor="?attr/appTextColorPrimary" />
+
+        <CheckBox
+            android:id="@+id/cbAtVisualContext"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Detect image visual context (better tone &amp; pronouns)"
+            android:checked="true"
+            android:textSize="13sp"
+            android:textColor="?attr/appTextColorPrimary" />
+
+        <CheckBox
+            android:id="@+id/cbAtStoryContext"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Carry story context across webtoon strips / pages"
+            android:checked="true"
+            android:textSize="13sp"
+            android:textColor="?attr/appTextColorPrimary" />
+
+        <CheckBox
+            android:id="@+id/cbAtKeepMaskLayer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Non-destructive cleaning (keep Inpaint Mask layer)"
+            android:checked="true"
+            android:textSize="13sp"
+            android:textColor="?attr/appTextColorPrimary" />
+
+        <CheckBox
+            android:id="@+id/cbAtSmartReshape"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Smart Reshape (diamond/oval bubble fitting)"
+            android:checked="true"
+            android:textSize="13sp"
+            android:textColor="?attr/appTextColorPrimary"
+            android:layout_marginBottom="10dp" />
+
+        <!-- Style Presets -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="?attr/appPanelBorderColor"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Style Mapping (Optional)"
+            android:textColor="?attr/appTextColorSecondary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="6dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="6dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginEnd="6dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Dialogue"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorSecondary" />
+
+                <Spinner
+                    android:id="@+id/spinnerAtStyleDialogue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="?attr/appIconTint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginStart="6dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Narration"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorSecondary" />
+
+                <Spinner
+                    android:id="@+id/spinnerAtStyleNarration"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="?attr/appIconTint" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginEnd="6dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Shout / Emphasis"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorSecondary" />
+
+                <Spinner
+                    android:id="@+id/spinnerAtStyleShout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="?attr/appIconTint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginStart="6dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Outside Bubble"
+                    android:textSize="11sp"
+                    android:textColor="?attr/appTextColorSecondary" />
+
+                <Spinner
+                    android:id="@+id/spinnerAtStyleOutside"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="?attr/appIconTint" />
+            </LinearLayout>
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>

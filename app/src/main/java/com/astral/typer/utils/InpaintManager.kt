@@ -335,8 +335,8 @@ class InpaintManager(private val context: Context) {
         val outPixels = origPixels.clone()
         val lamaBlobs = ArrayList<BlobInfo>()
         val ring = 8
-        val tol = 22
-        val minFrac = 0.85f
+        val tol = 18
+        val minFrac = 0.88f
 
         for ((_, info) in blobMap) {
             val m = ring * 3 + 2
@@ -347,7 +347,7 @@ class InpaintManager(private val context: Context) {
 
             val bgCol = estimateComponentBackground(origPixels, labels, blob, w, h, info.id, ex1, ey1, ex2, ey2, ring, tol, minFrac)
             if (bgCol != null) {
-                // Background is uniform -> fill component's mask with solid color + 1px dilation
+                // Background is genuinely flat & uniform -> fill component's mask with solid color + 1px dilation
                 val compMask = BooleanArray(total)
                 for (y in info.minY..info.maxY) {
                     val yOff = y * w
@@ -378,51 +378,38 @@ class InpaintManager(private val context: Context) {
 
         // If there are complex background blobs, process via LaMa
         if (lamaBlobs.isNotEmpty()) {
-            if (lamaProcessor.isModelAvailable()) {
-                // Build mask for only the LaMa blobs (+1px dilation matching AstralCleaner pending)
-                val lamaMaskBits = BooleanArray(total)
-                for (info in lamaBlobs) {
-                    for (y in info.minY..info.maxY) {
-                        val yOff = y * w
-                        for (x in info.minX..info.maxX) {
-                            val idx = yOff + x
-                            if (grownMask[idx] && labels[idx] == info.id) {
-                                lamaMaskBits[idx] = true
-                            }
-                        }
-                    }
-                }
-                val dilatedLamaMask = dilateBooleanMask(lamaMaskBits, w, h, 1)
-                val lamaMaskPixels = IntArray(total)
-                for (i in 0 until total) {
-                    if (dilatedLamaMask[i]) lamaMaskPixels[i] = Color.WHITE
-                }
-                val lamaMaskBitmap = Bitmap.createBitmap(lamaMaskPixels, w, h, Bitmap.Config.ARGB_8888)
-
-                val lamaResult = lamaProcessor.inpaint(resultBitmap, lamaMaskBitmap, onProgress)
-                lamaMaskBitmap.recycle()
-                if (lamaResult != null) {
-                    resultBitmap.recycle()
-                    return lamaResult
-                }
-            }
-
-            // Fallback for remaining blobs if LaMa is unavailable or failed: Smart Solid Fill
-            val fallbackMaskPixels = IntArray(total)
+            val lamaMaskBits = BooleanArray(total)
             for (info in lamaBlobs) {
                 for (y in info.minY..info.maxY) {
                     val yOff = y * w
                     for (x in info.minX..info.maxX) {
                         val idx = yOff + x
                         if (grownMask[idx] && labels[idx] == info.id) {
-                            fallbackMaskPixels[idx] = Color.WHITE
+                            lamaMaskBits[idx] = true
                         }
                     }
                 }
             }
-            val fallbackMaskBmp = Bitmap.createBitmap(fallbackMaskPixels, w, h, Bitmap.Config.ARGB_8888)
-            val fallbackResult = inpaintWithSmartSolid(resultBitmap, fallbackMaskBmp)
-            fallbackMaskBmp.recycle()
+            val dilatedLamaMask = dilateBooleanMask(lamaMaskBits, w, h, 1)
+            val lamaMaskPixels = IntArray(total)
+            for (i in 0 until total) {
+                if (dilatedLamaMask[i]) lamaMaskPixels[i] = Color.WHITE
+            }
+            val lamaMaskBitmap = Bitmap.createBitmap(lamaMaskPixels, w, h, Bitmap.Config.ARGB_8888)
+
+            if (lamaProcessor.isModelAvailable()) {
+                val lamaResult = lamaProcessor.inpaint(resultBitmap, lamaMaskBitmap, onProgress)
+                if (lamaResult != null) {
+                    lamaMaskBitmap.recycle()
+                    resultBitmap.recycle()
+                    return lamaResult
+                }
+            }
+
+            // Fallback for complex/artwork blobs when LaMa is unavailable or failed:
+            // OpenCV Telea handles gradients/artwork far better than flat solid fill.
+            val fallbackResult = inpaintWithOpenCVOrFallback(resultBitmap, lamaMaskBitmap)
+            lamaMaskBitmap.recycle()
             resultBitmap.recycle()
             return fallbackResult
         }
@@ -508,13 +495,76 @@ class InpaintManager(private val context: Context) {
             if (sampledColors.size >= 30) {
                 // Compute dominant color with 16-bin quantization
                 val counts = HashMap<Int, Int>()
+                var sumR = 0.0
+                var sumG = 0.0
+                var sumB = 0.0
                 for (c in sampledColors) {
-                    val r = ((c shr 16) and 0xFF) / 16
-                    val g = ((c shr 8) and 0xFF) / 16
-                    val b = (c and 0xFF) / 16
-                    val code = (r shl 8) or (g shl 4) or b
+                    val r = (c shr 16) and 0xFF
+                    val g = (c shr 8) and 0xFF
+                    val b = c and 0xFF
+                    sumR += r
+                    sumG += g
+                    sumB += b
+                    val code = ((r / 16) shl 8) or ((g / 16) shl 4) or (b / 16)
                     counts[code] = (counts[code] ?: 0) + 1
                 }
+                val meanR = sumR / sampledColors.size
+                val meanG = sumG / sampledColors.size
+                val meanB = sumB / sampledColors.size
+
+                var varSum = 0.0
+                for (c in sampledColors) {
+                    val dr = ((c shr 16) and 0xFF) - meanR
+                    val dg = ((c shr 8) and 0xFF) - meanG
+                    val db = (c and 0xFF) - meanB
+                    varSum += (dr * dr + dg * dg + db * db) / 3.0
+                }
+                val stdDev = kotlin.math.sqrt(varSum / sampledColors.size)
+                // Screentones, gradients, and textured art have noticeable variance even when most pixels fall within tol.
+                if (stdDev > 11.5) return null
+
+                // Check directional gradient across the ring (top vs bottom, left vs right)
+                val midY = (ey1 + ey2) / 2
+                val midX = (ex1 + ex2) / 2
+                var topR = 0L; var topG = 0L; var topB = 0L; var topN = 0
+                var botR = 0L; var botG = 0L; var botB = 0L; var botN = 0
+                var leftR = 0L; var leftG = 0L; var leftB = 0L; var leftN = 0
+                var rightR = 0L; var rightG = 0L; var rightB = 0L; var rightN = 0
+                for (y in ey1 until ey2) {
+                    val yOff = y * w
+                    val syOff = (y - ey1) * subW
+                    for (x in ex1 until ex2) {
+                        val sIdx = syOff + (x - ex1)
+                        val gIdx = yOff + x
+                        if (dilatedSubBlob[sIdx] && !blobAll[gIdx]) {
+                            val c = origPixels[gIdx]
+                            val r = (c shr 16) and 0xFF
+                            val g = (c shr 8) and 0xFF
+                            val b = c and 0xFF
+                            if (y < midY) { topR += r; topG += g; topB += b; topN++ }
+                            else { botR += r; botG += g; botB += b; botN++ }
+                            if (x < midX) { leftR += r; leftG += g; leftB += b; leftN++ }
+                            else { rightR += r; rightG += g; rightB += b; rightN++ }
+                        }
+                    }
+                }
+                if (topN >= 8 && botN >= 8) {
+                    val vGrad = kotlin.math.sqrt(
+                        ((topR.toDouble() / topN - botR.toDouble() / botN).let { it * it }) +
+                        ((topG.toDouble() / topN - botG.toDouble() / botN).let { it * it }) +
+                        ((topB.toDouble() / topN - botB.toDouble() / botN).let { it * it })
+                    )
+                    if (vGrad > 14.0) return null
+                }
+                if (leftN >= 8 && rightN >= 8) {
+                    val hGrad = kotlin.math.sqrt(
+                        ((leftR.toDouble() / leftN - rightR.toDouble() / rightN).let { it * it }) +
+                        ((leftG.toDouble() / leftN - rightG.toDouble() / rightN).let { it * it }) +
+                        ((leftB.toDouble() / leftN - rightB.toDouble() / rightN).let { it * it })
+                    )
+                    if (hGrad > 14.0) return null
+                }
+
                 val topCode = counts.maxByOrNull { it.value }?.key ?: continue
                 val centerR = ((topCode shr 8) and 0xF) * 16 + 8
                 val centerG = ((topCode shr 4) and 0xF) * 16 + 8

@@ -535,6 +535,8 @@ class SettingsActivity : AppCompatActivity() {
             provider = com.astral.typer.utils.AiInpaintProvider.POLLINATIONS
         )
 
+        setupAutoTranslateSettings(settingsPrefs)
+
         // Init LaMa Processor Logic
         val lamaProcessor = LaMaProcessor(this)
         // Init Bubble Processor
@@ -1227,5 +1229,138 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         dialog.show()
+    }
+
+    private fun setupAutoTranslateSettings(prefs: android.content.SharedPreferences) {
+        val spinnerProvider = findViewById<android.widget.Spinner>(R.id.spinnerAutoTranslateProvider)
+        val etBaseUrl = findViewById<android.widget.EditText>(R.id.etAutoTranslateBaseUrl)
+        val etApiKey = findViewById<android.widget.EditText>(R.id.etAutoTranslateApiKey)
+        val etModel = findViewById<android.widget.EditText>(R.id.etAutoTranslateModel)
+        val btnFetchModels = findViewById<android.widget.Button>(R.id.btnFetchAutoTranslateModels)
+        val cbIsVision = findViewById<android.widget.CheckBox>(R.id.cbAutoTranslateIsVision)
+        val layoutOcrFields = findViewById<android.widget.LinearLayout>(R.id.layoutAutoTranslateOcrFields)
+        val etOcrBaseUrl = findViewById<android.widget.EditText>(R.id.etAutoTranslateOcrBaseUrl)
+        val etOcrApiKey = findViewById<android.widget.EditText>(R.id.etAutoTranslateOcrApiKey)
+        val etOcrModel = findViewById<android.widget.EditText>(R.id.etAutoTranslateOcrModel)
+        val etTargetLang = findViewById<android.widget.EditText>(R.id.etAutoTranslateTargetLang)
+        val etTone = findViewById<android.widget.EditText>(R.id.etAutoTranslateTone)
+        val etGlossary = findViewById<android.widget.EditText>(R.id.etAutoTranslateGlossary)
+        val etCustomPrompt = findViewById<android.widget.EditText>(R.id.etAutoTranslateCustomPrompt)
+        val btnTest = findViewById<android.widget.Button>(R.id.btnTestAutoTranslateApi)
+        val tvTestStatus = findViewById<android.widget.TextView>(R.id.tvAutoTranslateTestStatus)
+
+        val presets = com.astral.typer.utils.OpenAiTranslateClient.ProviderPreset.values()
+        val presetAdapter = android.widget.ArrayAdapter(this, R.layout.item_spinner, presets.map { it.displayName })
+        presetAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
+        spinnerProvider.adapter = presetAdapter
+
+        val client = com.astral.typer.utils.OpenAiTranslateClient(this)
+        val currentPreset = client.getProviderPreset()
+        var suppressPresetOverwrite = true
+        spinnerProvider.setSelection(presets.indexOf(currentPreset).coerceAtLeast(0))
+
+        etBaseUrl.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_BASE_URL, currentPreset.defaultBaseUrl))
+        etApiKey.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_API_KEY, ""))
+        etModel.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_MODEL, currentPreset.defaultModel))
+        val isVision = prefs.getBoolean(com.astral.typer.utils.OpenAiTranslateClient.KEY_IS_VISION, currentPreset.defaultVision)
+        cbIsVision.isChecked = isVision
+        layoutOcrFields.visibility = if (isVision) android.view.View.GONE else android.view.View.VISIBLE
+
+        etOcrBaseUrl.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_OCR_BASE_URL, ""))
+        etOcrApiKey.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_OCR_API_KEY, ""))
+        etOcrModel.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_OCR_MODEL, ""))
+        etTargetLang.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_TARGET_LANG, "Indonesian"))
+        etTone.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_TONE, "Natural Comic / Webtoon"))
+        etGlossary.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_GLOSSARY, ""))
+        etCustomPrompt.setText(prefs.getString(com.astral.typer.utils.OpenAiTranslateClient.KEY_CUSTOM_PROMPT, ""))
+
+        fun bindPref(editText: android.widget.EditText, key: String) {
+            editText.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    prefs.edit().putString(key, s?.toString()?.trim().orEmpty()).apply()
+                }
+            })
+        }
+
+        bindPref(etBaseUrl, com.astral.typer.utils.OpenAiTranslateClient.KEY_BASE_URL)
+        bindPref(etApiKey, com.astral.typer.utils.OpenAiTranslateClient.KEY_API_KEY)
+        bindPref(etModel, com.astral.typer.utils.OpenAiTranslateClient.KEY_MODEL)
+        bindPref(etOcrBaseUrl, com.astral.typer.utils.OpenAiTranslateClient.KEY_OCR_BASE_URL)
+        bindPref(etOcrApiKey, com.astral.typer.utils.OpenAiTranslateClient.KEY_OCR_API_KEY)
+        bindPref(etOcrModel, com.astral.typer.utils.OpenAiTranslateClient.KEY_OCR_MODEL)
+        bindPref(etTargetLang, com.astral.typer.utils.OpenAiTranslateClient.KEY_TARGET_LANG)
+        bindPref(etTone, com.astral.typer.utils.OpenAiTranslateClient.KEY_TONE)
+        bindPref(etGlossary, com.astral.typer.utils.OpenAiTranslateClient.KEY_GLOSSARY)
+        bindPref(etCustomPrompt, com.astral.typer.utils.OpenAiTranslateClient.KEY_CUSTOM_PROMPT)
+
+        cbIsVision.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(com.astral.typer.utils.OpenAiTranslateClient.KEY_IS_VISION, checked).apply()
+            layoutOcrFields.visibility = if (checked) android.view.View.GONE else android.view.View.VISIBLE
+        }
+
+        spinnerProvider.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, pos: Int, id: Long) {
+                val chosen = presets[pos]
+                prefs.edit().putString(com.astral.typer.utils.OpenAiTranslateClient.KEY_PROVIDER, chosen.name).apply()
+                if (suppressPresetOverwrite) {
+                    suppressPresetOverwrite = false
+                    return
+                }
+                if (chosen != com.astral.typer.utils.OpenAiTranslateClient.ProviderPreset.CUSTOM) {
+                    etBaseUrl.setText(chosen.defaultBaseUrl)
+                    etModel.setText(chosen.defaultModel)
+                    cbIsVision.isChecked = chosen.defaultVision
+                }
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        btnFetchModels.setOnClickListener {
+            val baseUrl = etBaseUrl.text.toString().trim()
+            val apiKey = etApiKey.text.toString().trim()
+            if (baseUrl.isEmpty()) {
+                Toast.makeText(this, "Enter Base URL first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            btnFetchModels.isEnabled = false
+            tvTestStatus.text = "Fetching models..."
+            lifecycleScope.launch {
+                val result = client.fetchModels(baseUrl, apiKey)
+                btnFetchModels.isEnabled = true
+                result.onSuccess { models ->
+                    if (models.isEmpty()) {
+                        tvTestStatus.text = "No models returned by endpoint."
+                    } else {
+                        tvTestStatus.text = "Loaded ${models.size} models."
+                        val arr = models.toTypedArray()
+                        androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle("Select Model (${models.size})")
+                            .setItems(arr) { _, which ->
+                                etModel.setText(arr[which])
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }.onFailure { err ->
+                    tvTestStatus.text = "Fetch failed: ${err.message}"
+                }
+            }
+        }
+
+        btnTest.setOnClickListener {
+            btnTest.isEnabled = false
+            tvTestStatus.text = "Testing connection..."
+            lifecycleScope.launch {
+                val result = client.testConnection()
+                btnTest.isEnabled = true
+                result.onSuccess { msg ->
+                    tvTestStatus.text = msg
+                }.onFailure { err ->
+                    tvTestStatus.text = "Failed: ${err.message}"
+                }
+            }
+        }
     }
 }

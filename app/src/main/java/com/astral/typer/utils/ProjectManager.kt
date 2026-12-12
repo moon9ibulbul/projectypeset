@@ -4401,6 +4401,323 @@ object ProjectManager {
 
         return autoInpaintProjects(context, projects, bubbleProcessor, inpaintManager, engine, keepMaskLayer, onProgress)
     }
+
+    /**
+     * Runs the full Auto Translate workflow on a single project file/directory.
+     * Returns Pair(success, updatedStoryHistory).
+     */
+    suspend fun autoTranslateProject(
+        context: Context,
+        projectFile: File,
+        config: AutoTranslateWorkflow.Config,
+        storyHistory: List<String>,
+        bubbleProcessor: BubbleDetectorProcessor,
+        inpaintManager: InpaintManager,
+        apiClient: OpenAiTranslateClient,
+        onProgress: (AutoTranslateWorkflow.Progress) -> Unit = {}
+    ): Pair<Boolean, List<String>> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            var tempLoadDir: File? = null
+            val projectDir: File
+
+            try {
+                var resolvedFile = projectFile
+                if (projectFile.isDirectory && !File(projectFile, "project.json").exists()) {
+                    val roots = mutableListOf<File>()
+                    roots.add(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "AstralTyper/Project"))
+                    roots.add(File(Environment.getExternalStorageDirectory(), "AstralTyper/Project"))
+                    context.getExternalFilesDir("Projects")?.let { roots.add(it) }
+                    roots.add(File(context.filesDir, "Projects"))
+                    val uniqueRoots = roots.distinctBy { it.absolutePath }
+
+                    var relativePath: String? = null
+                    for (root in uniqueRoots.sortedByDescending { it.absolutePath.length }) {
+                        if (projectFile.absolutePath.startsWith(root.absolutePath)) {
+                            relativePath = projectFile.absolutePath.substring(root.absolutePath.length)
+                            break
+                        }
+                    }
+                    if (relativePath != null) {
+                        for (root in uniqueRoots) {
+                            val candidate = File(root, relativePath)
+                            if (File(candidate, "project.json").exists()) {
+                                resolvedFile = candidate
+                                break
+                            }
+                        }
+                    }
+                }
+
+                val isZip = !resolvedFile.isDirectory && (resolvedFile.extension.equals("atd", ignoreCase = true) || resolvedFile.extension.equals("zip", ignoreCase = true))
+                val imagesDir: File
+                if (isZip) {
+                    val temp = File(context.cacheDir, "temp_translate_${System.currentTimeMillis()}_${(0..9999).random()}")
+                    temp.mkdirs()
+                    if (!unzip(resolvedFile, temp)) {
+                        temp.deleteRecursively()
+                        return@withContext Pair(false, storyHistory)
+                    }
+                    tempLoadDir = temp
+                    projectDir = temp
+                    imagesDir = File(temp, "images")
+                } else {
+                    projectDir = resolvedFile
+                    imagesDir = File(resolvedFile, "images")
+                }
+
+                val bgFile = File(imagesDir, "background.png")
+                if (!bgFile.exists()) {
+                    return@withContext Pair(false, storyHistory)
+                }
+
+                val bgBitmap = BitmapFactory.decodeFile(bgFile.absolutePath)
+                    ?: return@withContext Pair(false, storyHistory)
+
+                val workflow = AutoTranslateWorkflow(context)
+                val result = workflow.run(
+                    sourceBitmap = bgBitmap,
+                    config = config,
+                    initialStoryHistory = storyHistory,
+                    bubbleProcessor = bubbleProcessor,
+                    inpaintManager = inpaintManager,
+                    apiClient = apiClient,
+                    onProgress = onProgress
+                )
+
+                val jsonFile = File(projectDir, "project.json")
+                val projectData: ProjectData = if (jsonFile.exists()) {
+                    try {
+                        gson.fromJson(jsonFile.readText(), ProjectData::class.java)
+                    } catch (_: Exception) {
+                        ProjectData(bgBitmap.width, bgBitmap.height, Color.TRANSPARENT, emptyList())
+                    }
+                } else {
+                    ProjectData(bgBitmap.width, bgBitmap.height, Color.TRANSPARENT, emptyList())
+                }
+
+                val updatedLayers = projectData.layers.toMutableList()
+                val thumbFile = File(projectDir, "thumbnail.png")
+
+                // 1. Save cleaned background or non-destructive Inpaint Mask layer
+                if (result.inpaintPatchBitmap != null && result.inpaintPatchBounds != null) {
+                    val maskIndex = updatedLayers.size
+                    val maskImageName = "layer_inpaint_mask_${maskIndex}.png"
+                    val maskImageFile = File(imagesDir, maskImageName)
+                    saveBitmap(result.inpaintPatchBitmap, maskImageFile)
+
+                    val maskLayerModel = LayerModel(
+                        type = "IMAGE",
+                        x = result.inpaintPatchBounds.exactCenterX(),
+                        y = result.inpaintPatchBounds.exactCenterY(),
+                        rotation = 0f,
+                        scaleX = 1f,
+                        scaleY = 1f,
+                        isVisible = true,
+                        isLocked = true,
+                        name = "Inpaint Mask",
+                        groupId = com.astral.typer.models.Layer.INPAINT_GROUP_ID,
+                        groupName = com.astral.typer.models.Layer.INPAINT_GROUP_NAME,
+                        opacity = 255,
+                        blendMode = "NORMAL",
+                        isOpacityGradient = false,
+                        opacityStart = 255,
+                        opacityEnd = 0,
+                        opacityAngle = 0,
+                        imagePath = "images/$maskImageName"
+                    )
+
+                    val existingMasks = updatedLayers.filter {
+                        it.groupId == com.astral.typer.models.Layer.INPAINT_GROUP_ID
+                    }
+                    if (existingMasks.isNotEmpty()) {
+                        updatedLayers.removeAll(existingMasks)
+                        updatedLayers.addAll(0, existingMasks)
+                    }
+                    updatedLayers.add(existingMasks.size, maskLayerModel)
+
+                    // Regenerate thumbnail with mask preview
+                    val thumbBmp = decodeSampledBitmapFromFile(bgFile, 300, 300)
+                    if (thumbBmp != null) {
+                        val thumbComposite = Bitmap.createBitmap(thumbBmp.width, thumbBmp.height, Bitmap.Config.ARGB_8888)
+                        val thumbCanvas = android.graphics.Canvas(thumbComposite)
+                        thumbCanvas.drawBitmap(thumbBmp, 0f, 0f, null)
+                        val sx = thumbBmp.width.toFloat() / bgBitmap.width.toFloat()
+                        val sy = thumbBmp.height.toFloat() / bgBitmap.height.toFloat()
+                        val thumbMatrix = Matrix().apply {
+                            setScale(sx, sy)
+                            preTranslate(result.inpaintPatchBounds.left.toFloat(), result.inpaintPatchBounds.top.toFloat())
+                        }
+                        thumbCanvas.drawBitmap(result.inpaintPatchBitmap, thumbMatrix, null)
+                        saveBitmap(thumbComposite, thumbFile)
+                        thumbComposite.recycle()
+                        thumbBmp.recycle()
+                    }
+                    result.inpaintPatchBitmap.recycle()
+                } else if (result.cleanedFullBitmap != null) {
+                    saveBitmap(result.cleanedFullBitmap, bgFile)
+                    val thumbBmp = decodeSampledBitmapFromFile(bgFile, 300, 300)
+                    if (thumbBmp != null) {
+                        saveBitmap(thumbBmp, thumbFile)
+                        thumbBmp.recycle()
+                    }
+                    result.cleanedFullBitmap.recycle()
+                }
+
+                // 2. Append editable TextLayers
+                for (layer in result.textLayers) {
+                    val spanModels = mutableListOf<SpanModel>()
+                    val allSpans = layer.text.getSpans(0, layer.text.length, Any::class.java)
+                    for (span in allSpans) {
+                        val st = layer.text.getSpanStart(span)
+                        val en = layer.text.getSpanEnd(span)
+                        if (st < 0 || en <= st) continue
+                        when (span) {
+                            is android.text.style.StyleSpan -> {
+                                when (span.style) {
+                                    android.graphics.Typeface.BOLD -> spanModels.add(SpanModel("BOLD", st, en))
+                                    android.graphics.Typeface.ITALIC -> spanModels.add(SpanModel("ITALIC", st, en))
+                                    android.graphics.Typeface.BOLD_ITALIC -> {
+                                        spanModels.add(SpanModel("BOLD", st, en))
+                                        spanModels.add(SpanModel("ITALIC", st, en))
+                                    }
+                                }
+                            }
+                            is android.text.style.UnderlineSpan -> spanModels.add(SpanModel("UNDERLINE", st, en))
+                            is android.text.style.StrikethroughSpan -> spanModels.add(SpanModel("STRIKE", st, en))
+                        }
+                    }
+
+                    val textModel = LayerModel(
+                        type = "TEXT",
+                        x = layer.x, y = layer.y, rotation = layer.rotation, scaleX = layer.scaleX, scaleY = layer.scaleY,
+                        isVisible = layer.isVisible, isLocked = layer.isLocked, isClipped = layer.isClipped, name = layer.name,
+                        groupId = layer.groupId, groupName = layer.groupName,
+                        opacity = layer.opacity, blendMode = layer.blendMode,
+                        isOpacityGradient = layer.isOpacityGradient, opacityStart = layer.opacityStart, opacityEnd = layer.opacityEnd, opacityAngle = layer.opacityAngle,
+                        text = layer.text.toString(),
+                        spans = spanModels,
+                        color = layer.color,
+                        fontSize = layer.fontSize,
+                        fontPath = layer.fontPath,
+                        textAlign = layer.textAlign.name,
+                        isJustified = layer.isJustified,
+                        letterSpacing = layer.letterSpacing,
+                        lineSpacing = layer.lineSpacing,
+                        boxWidth = layer.boxWidth,
+                        shadowColor = layer.shadowColor, shadowRadius = layer.shadowRadius, shadowDx = layer.shadowDx, shadowDy = layer.shadowDy,
+                        isMotionShadow = layer.isMotionShadow, motionShadowAngle = layer.motionShadowAngle, motionShadowDistance = layer.motionShadowDistance,
+                        motionShadowDx = layer.motionShadowDx, motionShadowDy = layer.motionShadowDy,
+                        motionShadowThickness = layer.motionShadowThickness, motionShadowSmoothness = layer.motionShadowSmoothness, motionShadowKernelSize = layer.motionShadowKernelSize,
+                        shadowThickness = layer.shadowThickness,
+                        isGradient = layer.isGradient, gradientStartColor = layer.gradientStartColor, gradientEndColor = layer.gradientEndColor, gradientAngle = layer.gradientAngle,
+                        hasMiddleColor = layer.hasMiddleColor, gradientMiddleColor = layer.gradientMiddleColor,
+                        isGradientText = layer.isGradientText, isGradientStroke1 = layer.isGradientStroke1, isGradientStroke2 = layer.isGradientStroke2, isGradientStroke3 = layer.isGradientStroke3, isGradientShadow = layer.isGradientShadow,
+                        strokeColor = layer.strokeColor, strokeWidth = layer.strokeWidth,
+                        doubleStrokeColor = layer.doubleStrokeColor, doubleStrokeWidth = layer.doubleStrokeWidth,
+                        tripleStrokeColor = layer.tripleStrokeColor, tripleStrokeWidth = layer.tripleStrokeWidth
+                    ).apply {
+                        textWeight = layer.textWeight
+                    }
+                    updatedLayers.add(textModel)
+                }
+
+                val updatedProjectData = projectData.copy(layers = updatedLayers)
+                jsonFile.writeText(gson.toJson(updatedProjectData))
+
+                // Invalidate thumbnail cache
+                try {
+                    val cacheDir = File(context.cacheDir, "thumbnails")
+                    val cachePrefix = "${resolvedFile.name}.atd_"
+                    cacheDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith(cachePrefix) || f.name.startsWith(resolvedFile.name)) {
+                            f.delete()
+                        }
+                    }
+                } catch (_: Exception) {}
+
+                if (isZip && tempLoadDir != null) {
+                    val tempZip = File(context.cacheDir, "temp_rezip_tr_${System.currentTimeMillis()}.atd")
+                    if (zipFolder(tempLoadDir, tempZip)) {
+                        tempZip.copyTo(resolvedFile, overwrite = true)
+                        tempZip.delete()
+                    } else {
+                        tempZip.delete()
+                        bgBitmap.recycle()
+                        return@withContext Pair(false, result.updatedStoryHistory)
+                    }
+                }
+
+                bgBitmap.recycle()
+                Pair(true, result.updatedStoryHistory)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.printStackTrace()
+                Pair(false, storyHistory)
+            } finally {
+                tempLoadDir?.deleteRecursively()
+            }
+        }
+    }
+
+    /**
+     * Runs Auto Translate across a list of projects sequentially, carrying story context across pages.
+     */
+    suspend fun autoTranslateProjects(
+        context: Context,
+        projects: List<File>,
+        config: AutoTranslateWorkflow.Config,
+        bubbleProcessor: BubbleDetectorProcessor,
+        inpaintManager: InpaintManager,
+        apiClient: OpenAiTranslateClient,
+        onProgress: (current: Int, total: Int, currentName: String, stepDetail: String, stepPercent: Int) -> Unit = { _, _, _, _, _ -> }
+    ): Pair<Int, Int> {
+        val validProjects = projects.filter {
+            it.name.endsWith(".atd") || isProjectDirectory(context, it)
+        }.sortedWith { f1, f2 -> AlphanumComparator.compare(f1.name, f2.name) }
+
+        if (validProjects.isEmpty()) return Pair(0, 0)
+
+        var successCount = 0
+        var storyHistory: List<String> = emptyList()
+
+        for ((index, proj) in validProjects.withIndex()) {
+            onProgress(index + 1, validProjects.size, proj.name, "Starting...", 0)
+            val (ok, nextHistory) = autoTranslateProject(
+                context = context,
+                projectFile = proj,
+                config = config,
+                storyHistory = storyHistory,
+                bubbleProcessor = bubbleProcessor,
+                inpaintManager = inpaintManager,
+                apiClient = apiClient
+            ) { prog ->
+                onProgress(index + 1, validProjects.size, proj.name, "${prog.phase}: ${prog.detail}", prog.percent)
+            }
+            storyHistory = nextHistory
+            if (ok) successCount++
+        }
+
+        return Pair(successCount, validProjects.size)
+    }
+
+    /**
+     * Runs Auto Translate across all projects inside a folder.
+     */
+    suspend fun autoTranslateFolder(
+        context: Context,
+        folder: File,
+        config: AutoTranslateWorkflow.Config,
+        bubbleProcessor: BubbleDetectorProcessor,
+        inpaintManager: InpaintManager,
+        apiClient: OpenAiTranslateClient,
+        onProgress: (current: Int, total: Int, currentName: String, stepDetail: String, stepPercent: Int) -> Unit = { _, _, _, _, _ -> }
+    ): Pair<Int, Int> {
+        val projects = getRecentProjects(context, folder).filter {
+            it.name.endsWith(".atd") || isProjectDirectory(context, it)
+        }
+        return autoTranslateProjects(context, projects, config, bubbleProcessor, inpaintManager, apiClient, onProgress)
+    }
 }
 
 object AlphanumComparator : java.util.Comparator<String> {

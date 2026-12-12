@@ -128,6 +128,9 @@ class RecentActivity : AppCompatActivity() {
         getThemedDrawable(R.drawable.ic_square_pen)?.let { renameItem?.icon = it }
         menu.findItem(R.id.action_export_pdf)?.isVisible = isFolder
         menu.findItem(R.id.action_auto_inpaint)?.isVisible = isFolder
+        val autoTranslateItem = menu.findItem(R.id.action_auto_translate)
+        autoTranslateItem?.isVisible = isFolder
+        getThemedDrawable(R.drawable.ic_languages)?.let { autoTranslateItem?.icon = it }
         return true
     }
 
@@ -163,6 +166,20 @@ class RecentActivity : AppCompatActivity() {
                         showAutoInpaintEngineDialog(selectedProjects = selectedProjects, folders = emptyList())
                     } else {
                         showAutoInpaintEngineDialog(selectedProjects = emptyList(), folders = listOf(folder))
+                    }
+                }
+                return true
+            }
+            R.id.action_auto_translate -> {
+                val folder = currentFolder
+                if (folder != null) {
+                    val selectedProjects = adapter.selectedItems.filter {
+                        it.name.endsWith(".atd") || ProjectManager.isProjectDirectory(this@RecentActivity, it)
+                    }
+                    if (selectedProjects.isNotEmpty()) {
+                        launchBatchAutoTranslate(selectedProjects = selectedProjects, folders = emptyList())
+                    } else {
+                        launchBatchAutoTranslate(selectedProjects = emptyList(), folders = listOf(folder))
                     }
                 }
                 return true
@@ -690,6 +707,10 @@ class RecentActivity : AppCompatActivity() {
             autoInpaintItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             getThemedDrawable(R.drawable.ic_magic_wand)?.let { autoInpaintItem.setIcon(it) }
 
+            val autoTranslateItem = menu.add(0, 6, 0, "Auto Translate")
+            autoTranslateItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            getThemedDrawable(R.drawable.ic_languages)?.let { autoTranslateItem.setIcon(it) }
+
             val shareItem = menu.add(0, 1, 0, "Share")
             shareItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             getThemedDrawable(android.R.drawable.ic_menu_share)?.let { shareItem.setIcon(it) }
@@ -713,6 +734,7 @@ class RecentActivity : AppCompatActivity() {
             menu.findItem(3)?.isVisible = allFolders
             menu.findItem(4)?.isVisible = selectedFiles.size == 1
             menu.findItem(5)?.isVisible = allFolders || allProjects
+            menu.findItem(6)?.isVisible = allFolders || allProjects
             applyActionModeTheme()
             return true
         }
@@ -751,6 +773,17 @@ class RecentActivity : AppCompatActivity() {
                     }
                     true
                 }
+                6 -> { // Auto Translate
+                    val selectedProjects = adapter.selectedItems.filter { it.name.endsWith(".atd") || ProjectManager.isProjectDirectory(this@RecentActivity, it) }
+                    val selectedFolders = adapter.selectedItems.filter { it.isDirectory && !ProjectManager.isProjectDirectory(this@RecentActivity, it) }
+                    mode.finish()
+                    if (selectedProjects.isNotEmpty()) {
+                        launchBatchAutoTranslate(selectedProjects = selectedProjects, folders = emptyList())
+                    } else if (selectedFolders.isNotEmpty()) {
+                        launchBatchAutoTranslate(selectedProjects = emptyList(), folders = selectedFolders)
+                    }
+                    true
+                }
                 else -> false
             }
         }
@@ -758,6 +791,118 @@ class RecentActivity : AppCompatActivity() {
         override fun onDestroyActionMode(mode: ActionMode) {
             adapter.clearSelection()
             actionMode = null
+        }
+    }
+
+    private fun launchBatchAutoTranslate(selectedProjects: List<File>, folders: List<File>) {
+        val targetLabel = when {
+            selectedProjects.size == 1 -> "Auto Translate: ${selectedProjects[0].name}"
+            selectedProjects.isNotEmpty() -> "Batch Auto Translate (${selectedProjects.size} images)"
+            folders.size == 1 -> "Batch Auto Translate: ${folders[0].name}"
+            else -> "Batch Auto Translate (${folders.size} folders)"
+        }
+
+        com.astral.typer.utils.AutoTranslateUiHelper.showConfigDialog(
+            context = this,
+            title = targetLabel,
+            positiveButtonText = "Start Batch",
+            defaultKeepMaskLayer = true
+        ) { config ->
+            var job: kotlinx.coroutines.Job? = null
+            val progressController = com.astral.typer.utils.AutoTranslateUiHelper.showProgressDialog(
+                context = this,
+                title = targetLabel
+            ) {
+                job?.cancel()
+            }
+
+            job = lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val bubbleProcessor = com.astral.typer.utils.BubbleDetectorProcessor(this@RecentActivity)
+                    val inpaintManager = com.astral.typer.utils.InpaintManager(this@RecentActivity)
+                    val apiClient = com.astral.typer.utils.OpenAiTranslateClient(this@RecentActivity)
+
+                    var totalProcessed = 0
+                    var totalCount = 0
+
+                    if (selectedProjects.isNotEmpty()) {
+                        val (processed, total) = ProjectManager.autoTranslateProjects(
+                            context = this@RecentActivity,
+                            projects = selectedProjects,
+                            config = config,
+                            bubbleProcessor = bubbleProcessor,
+                            inpaintManager = inpaintManager,
+                            apiClient = apiClient
+                        ) { current, count, name, detail, pct ->
+                            runOnUiThread {
+                                val overallPct = (((current - 1) * 100 + pct) / count.coerceAtLeast(1)).coerceIn(0, 100)
+                                val phase = detail.substringBefore(":").trim()
+                                progressController.update(
+                                    phase = phase,
+                                    detail = detail,
+                                    percent = overallPct,
+                                    batchInfo = "Page $current/$count • $name"
+                                )
+                            }
+                        }
+                        totalProcessed = processed
+                        totalCount = total
+                    } else {
+                        for ((fIdx, folder) in folders.withIndex()) {
+                            val folderNum = fIdx + 1
+                            val totalFolders = folders.size
+                            val (processed, total) = ProjectManager.autoTranslateFolder(
+                                context = this@RecentActivity,
+                                folder = folder,
+                                config = config,
+                                bubbleProcessor = bubbleProcessor,
+                                inpaintManager = inpaintManager,
+                                apiClient = apiClient
+                            ) { current, count, name, detail, pct ->
+                                runOnUiThread {
+                                    val overallPct = (((current - 1) * 100 + pct) / count.coerceAtLeast(1)).coerceIn(0, 100)
+                                    val phase = detail.substringBefore(":").trim()
+                                    val folderPrefix = if (totalFolders > 1) "Folder $folderNum/$totalFolders (${folder.name}) • " else ""
+                                    progressController.update(
+                                        phase = phase,
+                                        detail = detail,
+                                        percent = overallPct,
+                                        batchInfo = "${folderPrefix}Page $current/$count • $name"
+                                    )
+                                }
+                            }
+                            totalProcessed += processed
+                            totalCount += total
+                        }
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        progressController.dismiss()
+                        loadProjects()
+                        Toast.makeText(
+                            this@RecentActivity,
+                            "Batch Auto Translate complete ($totalProcessed/$totalCount pages translated)",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    withContext(Dispatchers.Main) {
+                        progressController.dismiss()
+                        loadProjects()
+                        Toast.makeText(this@RecentActivity, "Batch Auto Translate cancelled.", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        progressController.dismiss()
+                        loadProjects()
+                        android.app.AlertDialog.Builder(this@RecentActivity)
+                            .setTitle("Batch Auto Translate Error")
+                            .setMessage(e.message ?: "Unknown error occurred.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
         }
     }
 

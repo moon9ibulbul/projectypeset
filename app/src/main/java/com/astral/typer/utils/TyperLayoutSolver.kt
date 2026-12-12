@@ -119,11 +119,13 @@ object TyperLayoutSolver {
         }
 
         // Evaluasi ukuran font bertahap (Graceful Stepping dari 100% turun hingga minScale)
+        // Gunakan langkah lebih halus (0.025f) di bawah 0.40f agar balon kecil/sedang mendapat ukuran yang pas.
         val scaleSteps = mutableListOf<Float>()
         var s = 1.0f
         while (s >= minScale - 0.001f) {
-            scaleSteps.add((s * 100).toInt() / 100f)
-            s -= 0.05f
+            scaleSteps.add((s * 1000).toInt() / 1000f)
+            val step = if (s <= 0.401f) 0.025f else 0.05f
+            s -= step
         }
         if (scaleSteps.isEmpty() || scaleSteps.last() > minScale) {
             scaleSteps.add(minScale)

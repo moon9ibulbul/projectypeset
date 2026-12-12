@@ -5956,6 +5956,11 @@ class EditorActivity : AppCompatActivity() {
             loadRawLauncher.launch("image/*")
         }
 
+        sidebarBinding.btnAutoTranslate.setOnClickListener {
+            binding.saveSidebar.root.visibility = View.GONE
+            launchAutoTranslateSingleCanvas()
+        }
+
         sidebarBinding.btnOpenSettings.setOnClickListener {
             val intent = Intent(this, SettingsActivity::class.java)
             startActivity(intent)
@@ -14601,5 +14606,125 @@ class EditorActivity : AppCompatActivity() {
 
         scroll.addView(layout)
         container.addView(scroll)
+    }
+
+    private fun launchAutoTranslateSingleCanvas() {
+        com.astral.typer.utils.AutoTranslateUiHelper.showConfigDialog(
+            context = this,
+            title = "Auto Translate (AI)",
+            positiveButtonText = "Translate Now",
+            defaultKeepMaskLayer = true
+        ) { config ->
+            val bgBitmap = canvasView.getBackgroundImage()
+            if (bgBitmap == null) {
+                Toast.makeText(this, "No base image on canvas to translate.", Toast.LENGTH_SHORT).show()
+                return@showConfigDialog
+            }
+
+            var job: kotlinx.coroutines.Job? = null
+            val progressController = com.astral.typer.utils.AutoTranslateUiHelper.showProgressDialog(
+                context = this,
+                title = "Auto Translate"
+            ) {
+                job?.cancel()
+            }
+
+            job = lifecycleScope.launch(Dispatchers.Default) {
+                try {
+                    val workflow = com.astral.typer.utils.AutoTranslateWorkflow(this@EditorActivity)
+                    val result = workflow.run(
+                        sourceBitmap = bgBitmap,
+                        config = config,
+                        onProgress = { prog ->
+                            runOnUiThread {
+                                progressController.update(
+                                    phase = prog.phase,
+                                    detail = prog.detail,
+                                    percent = prog.percent
+                                )
+                            }
+                        }
+                    )
+
+                    withContext(Dispatchers.Main) {
+                        progressController.dismiss()
+
+                        if (result.textLayers.isEmpty() && result.inpaintPatchBitmap == null && result.cleanedFullBitmap == null) {
+                            Toast.makeText(
+                                this@EditorActivity,
+                                "No translatable text detected on this canvas.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            return@withContext
+                        }
+
+                        // Save state for 1-tap Undo
+                        com.astral.typer.utils.UndoManager.saveState(canvasView.getLayers())
+
+                        // 1. Apply cleaning result
+                        val layers = canvasView.getLayers()
+                        if (result.inpaintPatchBitmap != null && result.inpaintPatchBounds != null) {
+                            val maskLayer = com.astral.typer.models.ImageLayer(result.inpaintPatchBitmap, null).apply {
+                                x = result.inpaintPatchBounds.exactCenterX()
+                                y = result.inpaintPatchBounds.exactCenterY()
+                                rotation = 0f
+                                scaleX = 1f
+                                scaleY = 1f
+                                isVisible = true
+                                isLocked = true
+                                name = "Inpaint Mask"
+                                groupId = com.astral.typer.models.Layer.INPAINT_GROUP_ID
+                                groupName = com.astral.typer.models.Layer.INPAINT_GROUP_NAME
+                                opacity = 255
+                                blendMode = "NORMAL"
+                                isOpacityGradient = false
+                                opacityStart = 255
+                                opacityEnd = 0
+                                opacityAngle = 0
+                            }
+                            val existingMasks = layers.filter {
+                                it.groupId == com.astral.typer.models.Layer.INPAINT_GROUP_ID
+                            }
+                            if (existingMasks.isNotEmpty()) {
+                                layers.removeAll(existingMasks)
+                                layers.addAll(0, existingMasks)
+                            }
+                            layers.add(existingMasks.size, maskLayer)
+                        } else if (result.cleanedFullBitmap != null) {
+                            canvasView.setBackgroundImage(result.cleanedFullBitmap)
+                            result.cleanedFullBitmap.recycle()
+                        }
+
+                        // 2. Append editable TextLayers
+                        for (textLayer in result.textLayers) {
+                            layers.add(textLayer)
+                        }
+                        result.textLayers.lastOrNull()?.let { canvasView.selectLayer(it) }
+                        canvasView.invalidate()
+
+                        val warnSuffix = if (!result.warningMessage.isNullOrBlank()) "\n(${result.warningMessage})" else ""
+                        Toast.makeText(
+                            this@EditorActivity,
+                            "Auto Translate complete: ${result.textLayers.size} layers (${result.dialogueCount} bubbles, ${result.outsideCount} outside)$warnSuffix",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    withContext(Dispatchers.Main) {
+                        progressController.dismiss()
+                        Toast.makeText(this@EditorActivity, "Auto Translate cancelled.", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        progressController.dismiss()
+                        android.app.AlertDialog.Builder(this@EditorActivity)
+                            .setTitle("Auto Translate Error")
+                            .setMessage(e.message ?: "Unknown error occurred.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+        }
     }
 }

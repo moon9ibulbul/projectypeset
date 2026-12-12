@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp"
+    android:background="?attr/appSurfaceColor">
+
+    <!-- Header Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="12dp">
+
+        <TextView
+            android:id="@+id/tvAtProgressTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Auto Translate"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="?attr/appTextColorPrimary" />
+
+        <TextView
+            android:id="@+id/tvAtProgressPercent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0%"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <!-- Batch Page Counter (visible only during batch mode) -->
+    <TextView
+        android:id="@+id/tvAtBatchPageInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Page 1/10 • chapter_01"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:textColor="?attr/appTextColorPrimary"
+        android:visibility="gone"
+        android:layout_marginBottom="8dp" />
+
+    <!-- Step Indicator Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="10dp">
+
+        <TextView
+            android:id="@+id/tvStepSlice"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Slice"
+            android:textSize="11sp"
+            android:paddingVertical="4dp"
+            android:textColor="?attr/appTextColorSecondary" />
+
+        <TextView
+            android:id="@+id/tvStepDetect"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Detect"
+            android:textSize="11sp"
+            android:paddingVertical="4dp"
+            android:textColor="?attr/appTextColorSecondary" />
+
+        <TextView
+            android:id="@+id/tvStepTranslate"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Translate"
+            android:textSize="11sp"
+            android:paddingVertical="4dp"
+            android:textColor="?attr/appTextColorSecondary" />
+
+        <TextView
+            android:id="@+id/tvStepClean"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Clean"
+            android:textSize="11sp"
+            android:paddingVertical="4dp"
+            android:textColor="?attr/appTextColorSecondary" />
+
+        <TextView
+            android:id="@+id/tvStepTypeset"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Typeset"
+            android:textSize="11sp"
+            android:paddingVertical="4dp"
+            android:textColor="?attr/appTextColorSecondary" />
+    </LinearLayout>
+
+    <!-- Main Progress Bar -->
+    <ProgressBar
+        android:id="@+id/pbAtProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="8dp"
+        android:max="100"
+        android:progress="0"
+        android:layout_marginBottom="10dp" />
+
+    <!-- Live Detail Status -->
+    <TextView
+        android:id="@+id/tvAtProgressDetail"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Initializing..."
+        android:textSize="12sp"
+        android:textColor="?attr/appTextColorSecondary"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:layout_marginBottom="14dp" />
+
+    <!-- Cancel Action -->
+    <Button
+        android:id="@+id/btnAtCancel"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end"
+        android:text="Cancel"
+        android:textColor="#FF5252" />
+
+</LinearLayout>

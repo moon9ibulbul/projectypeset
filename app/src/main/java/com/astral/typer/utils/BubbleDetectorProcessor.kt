@@ -511,7 +511,10 @@ class BubbleDetectorProcessor(private val context: Context) {
 
         for (i in 0 until numBoxes) {
             val score = scores!![i]
-            if (score > CONFIDENCE_THRESHOLD) {
+            val label = if (labels != null && i < labels!!.size) labels!![i] else -1L
+            // Outside/free text (label 2L) on complex artwork often scores slightly lower than bubble text.
+            val threshold = if (label == 2L) 0.24f else CONFIDENCE_THRESHOLD
+            if (score > threshold) {
                 val box = boxes!![i]
 
                 // Boxes from RT-DETR with orig_target_sizes are already absolute coordinates.
@@ -520,11 +523,6 @@ class BubbleDetectorProcessor(private val context: Context) {
                 val y1 = box[1]
                 val x2 = box[2]
                 val y2 = box[3]
-
-                val label = if (labels != null && i < labels!!.size) labels!![i] else -1L
-
-                // We accept all detected classes (Bubble, Text Bubble, Text Free)
-                // Filter if needed: e.g. if (label == 0L || label == 1L)
 
                 detections.add(Detection(RectF(x1, y1, x2, y2), score, label))
             }
@@ -611,37 +609,41 @@ class BubbleDetectorProcessor(private val context: Context) {
     }
 
     private fun shouldMerge(a: RectF, b: RectF): Boolean {
-        // 1. Vertical Adjacency Check (One above another)
-        val vertGap = if (a.bottom < b.top) b.top - a.bottom else if (b.bottom < a.top) a.top - b.bottom else -1f
+        // 1. Vertical Adjacency / Tile-Split Overlap Check (One above another)
+        val vertGap = if (a.bottom < b.top) b.top - a.bottom
+            else if (b.bottom < a.top) a.top - b.bottom
+            else -(min(a.bottom, b.bottom) - max(a.top, b.top))
 
-        // If they overlap vertically (negative gap), they might be candidates if the overlap is small
-        // but here we are looking for "split" boxes, so we usually care about small gaps OR small overlaps
-        // actually NMS handles big overlaps. This is for "tiled" splits which might have 0 gap or slight overlap.
-
-        // Horizontal Overlap for Vertical Adjacency
         val hOverlapStart = max(a.left, b.left)
         val hOverlapEnd = min(a.right, b.right)
         val hOverlapLen = hOverlapEnd - hOverlapStart
+        val minWidth = min(a.width(), b.width()).coerceAtLeast(1f)
+        val minHeight = min(a.height(), b.height()).coerceAtLeast(1f)
+        val hAlignRatio = hOverlapLen / minWidth
 
-        val minWidth = min(a.width(), b.width())
-        val isVertAligned = (hOverlapLen > 0) && (hOverlapLen / minWidth > ALIGNMENT_OVERLAP_RATIO)
-
-        if (isVertAligned && vertGap <= TOUCHING_TOLERANCE_PX && vertGap > -TOUCHING_TOLERANCE_PX) {
-             return true
+        // Touching or near-touching vertically
+        if (hOverlapLen > 0 && hAlignRatio > ALIGNMENT_OVERLAP_RATIO && vertGap <= TOUCHING_TOLERANCE_PX && vertGap > -TOUCHING_TOLERANCE_PX) {
+            return true
+        }
+        // Moderate overlap from 128px tile stride overlap with strong horizontal alignment
+        if (hOverlapLen > 0 && hAlignRatio > 0.65f && vertGap <= 0f && vertGap > -minHeight * 0.45f) {
+            return true
         }
 
-        // 2. Horizontal Adjacency Check (Side by side)
-        val horzGap = if (a.right < b.left) b.left - a.right else if (b.right < a.left) a.left - b.right else -1f
+        // 2. Horizontal Adjacency / Tile-Split Overlap Check (Side by side)
+        val horzGap = if (a.right < b.left) b.left - a.right
+            else if (b.right < a.left) a.left - b.right
+            else -(min(a.right, b.right) - max(a.left, b.left))
 
-        // Vertical Overlap for Horizontal Adjacency
         val vOverlapStart = max(a.top, b.top)
         val vOverlapEnd = min(a.bottom, b.bottom)
         val vOverlapLen = vOverlapEnd - vOverlapStart
+        val vAlignRatio = vOverlapLen / minHeight
 
-        val minHeight = min(a.height(), b.height())
-        val isHorzAligned = (vOverlapLen > 0) && (vOverlapLen / minHeight > ALIGNMENT_OVERLAP_RATIO)
-
-        if (isHorzAligned && horzGap <= TOUCHING_TOLERANCE_PX && horzGap > -TOUCHING_TOLERANCE_PX) {
+        if (vOverlapLen > 0 && vAlignRatio > ALIGNMENT_OVERLAP_RATIO && horzGap <= TOUCHING_TOLERANCE_PX && horzGap > -TOUCHING_TOLERANCE_PX) {
+            return true
+        }
+        if (vOverlapLen > 0 && vAlignRatio > 0.65f && horzGap <= 0f && horzGap > -minWidth * 0.45f) {
             return true
         }
 
@@ -784,7 +786,8 @@ class BubbleDetectorProcessor(private val context: Context) {
         }
 
         for (box in textRects) {
-            val p = 2
+            // Wider crop margin so thick outer text strokes aren't clipped at the box edge
+            val p = kotlin.math.max(6, extraPadding + 4)
             val left = (box.left.toInt() - p).coerceIn(0, imgW)
             val top = (box.top.toInt() - p).coerceIn(0, imgH)
             val right = (box.right.toInt() + p).coerceIn(0, imgW)
@@ -841,7 +844,7 @@ class BubbleDetectorProcessor(private val context: Context) {
                 allowed.fill(true)
             }
 
-            // Otsu ink extraction
+            // Otsu + color-contrast ink extraction
             val ink = extractInkMask(cropPixels, cropW, cropH, strict = (containingBubble != null))
             val baseInk = ink ?: allowed.clone()
 
@@ -851,15 +854,28 @@ class BubbleDetectorProcessor(private val context: Context) {
                 combinedInk[i] = baseInk[i] && allowed[i]
             }
 
-            // Dilation with ellipse kernel
-            val dilateR = kotlin.math.max(1, 2 + extraPadding)
+            // Fill small enclosed holes (e.g., hollow/outlined text strokes) so inner letter fills don't leave artifacts
+            val filledInk = if (containingBubble == null) {
+                val closed = morphClose(combinedInk, cropW, cropH, 2)
+                val holesFilled = fillHoles(closed, cropW, cropH)
+                for (i in holesFilled.indices) {
+                    holesFilled[i] = (holesFilled[i] || combinedInk[i]) && allowed[i]
+                }
+                holesFilled
+            } else {
+                combinedInk
+            }
+
+            // Dilation with ellipse kernel (outside text often has thicker decorative strokes)
+            val strokeBoost = if (containingBubble == null) 2 else 0
+            val dilateR = kotlin.math.max(1, 2 + extraPadding + strokeBoost)
             val dilatedInk = if (dilateR > 0) {
-                val dilated = morphDilate(combinedInk, cropW, cropH, dilateR)
+                val dilated = morphDilate(filledInk, cropW, cropH, dilateR)
                 for (i in dilated.indices) {
                     dilated[i] = dilated[i] && allowed[i]
                 }
                 dilated
-            } else combinedInk
+            } else filledInk
 
             // Find external contours & approximate polygons
             val polys = findPolygonsFromMask(dilatedInk, cropW, cropH, minArea = 6.0, epsilon = 1.0)
@@ -947,15 +963,43 @@ class BubbleDetectorProcessor(private val context: Context) {
         var bwCount = 0
         val invert = meanGray > 127.0 // or (bw > 0).mean > 127
 
+        // Estimate local border background RGB to also catch colored text / thick colored strokes
+        // whose grayscale luminance is close to the background.
+        val borderColors = ArrayList<Int>(2 * (w + h))
+        for (x in 0 until w) {
+            borderColors.add(cropPixels[x])
+            borderColors.add(cropPixels[(h - 1) * w + x])
+        }
+        for (y in 1 until h - 1) {
+            borderColors.add(cropPixels[y * w])
+            borderColors.add(cropPixels[y * w + (w - 1)])
+        }
+        val useColorContrast = if (borderColors.size >= 8) {
+            val br = borderColors.map { (it shr 16) and 0xFF }.sorted()
+            val bg = borderColors.map { (it shr 8) and 0xFF }.sorted()
+            val bb = borderColors.map { it and 0xFF }.sorted()
+            val mid = borderColors.size / 2
+            Triple(br[mid], bg[mid], bb[mid])
+        } else null
+
         for (i in 0 until total) {
             val isWhite = gray[i] > otsuThreshold
-            val ink = if (invert) !isWhite else isWhite
+            var ink = if (invert) !isWhite else isWhite
+            if (!ink && useColorContrast != null) {
+                val p = cropPixels[i]
+                val dr = ((p shr 16) and 0xFF) - useColorContrast.first
+                val dg = ((p shr 8) and 0xFF) - useColorContrast.second
+                val db = (p and 0xFF) - useColorContrast.third
+                if (dr * dr + dg * dg + db * db > 68 * 68) {
+                    ink = true
+                }
+            }
             bw[i] = ink
             if (ink) bwCount++
         }
 
         val inkFrac = bwCount.toFloat() / total
-        if (inkFrac <= 0.004f || inkFrac >= 0.55f) {
+        if (inkFrac <= 0.004f || inkFrac >= 0.65f) {
             return null
         }
 
