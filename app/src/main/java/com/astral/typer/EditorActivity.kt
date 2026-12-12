@@ -2421,16 +2421,16 @@ class EditorActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(s: SeekBar?) {}
                 })
 
-                // 8. Inner Halftone Offset X (DX) & Offset Y (DY) Sliders (-150 to +150, visible only if "INNER")
-                val initialOffsetX = stylableLayer.halftoneOffsetX.toInt().coerceIn(-150, 150)
-                val sOffsetX = createSlider("DX: $initialOffsetX", initialOffsetX + 150, 300) {
-                    stylableLayer.halftoneOffsetX = (it - 150).toFloat()
+                // 8. Inner Halftone Offset X (DX) & Offset Y (DY) Sliders (-300 to +300, visible only if "INNER")
+                val initialOffsetX = stylableLayer.halftoneOffsetX.toInt().coerceIn(-300, 300)
+                val sOffsetX = createSlider("DX: $initialOffsetX", initialOffsetX + 300, 600) {
+                    stylableLayer.halftoneOffsetX = (it - 300).toFloat()
                     canvasView.invalidate()
                 }
                 val tvOffsetX = sOffsetX.findViewWithTag<TextView>("SLIDER_LABEL")
                 sOffsetX.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
-                        val dxVal = p - 150
+                        val dxVal = p - 300
                         stylableLayer.halftoneOffsetX = dxVal.toFloat()
                         tvOffsetX?.text = "DX: $dxVal"
                         canvasView.invalidate()
@@ -2439,15 +2439,15 @@ class EditorActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(s: SeekBar?) {}
                 })
 
-                val initialOffsetY = stylableLayer.halftoneOffsetY.toInt().coerceIn(-150, 150)
-                val sOffsetY = createSlider("DY: $initialOffsetY", initialOffsetY + 150, 300) {
-                    stylableLayer.halftoneOffsetY = (it - 150).toFloat()
+                val initialOffsetY = stylableLayer.halftoneOffsetY.toInt().coerceIn(-300, 300)
+                val sOffsetY = createSlider("DY: $initialOffsetY", initialOffsetY + 300, 600) {
+                    stylableLayer.halftoneOffsetY = (it - 300).toFloat()
                     canvasView.invalidate()
                 }
                 val tvOffsetY = sOffsetY.findViewWithTag<TextView>("SLIDER_LABEL")
                 sOffsetY.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
-                        val dyVal = p - 150
+                        val dyVal = p - 300
                         stylableLayer.halftoneOffsetY = dyVal.toFloat()
                         tvOffsetY?.text = "DY: $dyVal"
                         canvasView.invalidate()

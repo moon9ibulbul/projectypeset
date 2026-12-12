@@ -624,50 +624,28 @@ object NewEffectsHelper {
                     }
                     return original;
                 } else {
-                    if (range <= 0.0) {
+                    float innerRadius = range * 2.5;
+                    if (innerRadius <= 0.0) {
                         return original;
                     }
 
-                    // Evaluate smooth distance from shifted cell center to nearest transparent edge
-                    float min_dist = range;
-                    float centerAlpha = content.eval(center).a;
-                    if (centerAlpha < 0.5) {
-                        min_dist = 0.0;
-                    } else {
-                        const int DIR_STEPS = 16;
-                        const int STEP_COUNT = 10;
-                        float stepSize = range / float(STEP_COUNT);
-                        for (int d = 0; d < DIR_STEPS; d++) {
-                            float baseAngle = float(d) * (6.2831853 / float(DIR_STEPS));
-                            for (int s = 1; s <= STEP_COUNT; s++) {
-                                float stepDist = float(s) * stepSize;
-                                if (stepDist >= min_dist) {
-                                    break;
-                                }
-                                float angle = baseAngle + mod(float(s), 2.0) * (3.14159265 / float(DIR_STEPS));
-                                float2 sampleCoord = center - float2(cos(angle), sin(angle)) * stepDist;
-                                float sampleAlpha = content.eval(sampleCoord).a;
-                                if (sampleAlpha < 0.5) {
-                                    float refined = max(0.0, stepDist - ((0.5 - sampleAlpha) * 2.0) * stepSize * 0.5);
-                                    min_dist = min(min_dist, refined);
-                                    break;
-                                }
-                            }
-                        }
-                    }
+                    // Single radial halftone spot centered at (gradCenter + innerOffset);
+                    // since `center` is in (coord - innerOffset) space, `center - gradCenter`
+                    // moves the spot and dot grid rigidly together with zero repetition outside range.
+                    float radialDist = length(center - gradCenter);
 
-                    if (min_dist < range) {
-                        float closeness = clamp(1.0 - (min_dist / range), 0.0, 1.0);
+                    if (radialDist < innerRadius) {
+                        float closeness = clamp(1.0 - (radialDist / innerRadius), 0.0, 1.0);
                         float sizeFade = 1.0;
                         if (fadingIntensity > 0.0) {
                             sizeFade = pow(closeness, fadingIntensity);
                         }
 
-                        float radius = spacing * 0.62 * maxScale * sizeFade * original.a;
+                        float radius = spacing * 0.65 * maxScale * sizeFade * original.a;
                         float shapeCoverage = clamp((radius - shapeDist) / 0.65 + 0.5, 0.0, 1.0);
 
                         if (shapeCoverage > 0.0) {
-                            float alphaFade = (fadingIntensity > 0.0) ? smoothstep(0.0, 0.22, sizeFade) : 1.0;
+                            float alphaFade = (fadingIntensity > 0.0) ? smoothstep(0.0, 0.12, sizeFade) : 1.0;
                             float dotA = clamp(alpha * alphaFade * shapeCoverage, 0.0, 1.0);
                             half3 unpremulOrig = original.rgb / max(original.a, 0.0001);
                             half3 blendedRgb = mix(unpremulOrig, half3(activeDotColor), half(dotA));
@@ -867,23 +845,12 @@ object NewEffectsHelper {
             val g2i = Color.green(layer.halftoneSecondColor).toFloat()
             val b2i = Color.blue(layer.halftoneSecondColor).toFloat()
 
-            // Precompute O(W*H) 2-pass Chamfer Euclidean distance transform for OUTER mode
-            // or range-limited INNER mode (distance to nearest transparent edge).
+            // For OUTER mode, precompute an O(W*H) 2-pass Chamfer Euclidean distance transform
             var distMap: FloatArray? = null
-            val needsDistMap = (isOuter && scaledRange > 0f) || (!isOuter && !isInnerContinuous && scaledRange > 0f)
-            if (needsDistMap) {
+            if (isOuter && scaledRange > 0f) {
                 val inf = scaledRange + 2f
                 val dm = FloatArray(total) { i ->
-                    val isOpaque = (pixels[i] ushr 24) >= 128
-                    if (isOuter) {
-                        if (isOpaque) 0f else inf
-                    } else {
-                        if (!isOpaque) 0f else {
-                            val px = i % bmpW
-                            val py = i / bmpW
-                            if (px == 0 || py == 0 || px == bmpW - 1 || py == bmpH - 1) 1f else inf
-                        }
-                    }
+                    if ((pixels[i] ushr 24) >= 128) 0f else inf
                 }
                 val diag = 1.41421356f
                 // Forward pass
@@ -941,6 +908,7 @@ object NewEffectsHelper {
                 distMap = dm
             }
 
+            val scaledInnerRadius = scaledRange * 2.5f
             for (y in 0 until bmpH) {
                 val rowBase = y * bmpW
                 val dyGrad = (y - scaledCenterY) * gradDirY
@@ -994,30 +962,29 @@ object NewEffectsHelper {
                                 outPixels[rowBase + x] = originalPixel
                             }
                         } else {
-                            if (scaledRange <= 0f || distMap == null) {
+                            if (scaledInnerRadius <= 0f) {
                                 outPixels[rowBase + x] = originalPixel
                                 continue
                             }
-                            val probeX = ((rotCenterX - rotCenterY) * invSqrt2).toInt()
-                            val probeY = ((rotCenterX + rotCenterY) * invSqrt2).toInt()
-                            val minDist = if (probeX < 0 || probeX >= bmpW || probeY < 0 || probeY >= bmpH) {
-                                0f
-                            } else {
-                                distMap[probeY * bmpW + probeX]
-                            }
+                            val dotCenterX = (rotCenterX - rotCenterY) * invSqrt2
+                            val dotCenterY = (rotCenterX + rotCenterY) * invSqrt2
+                            val radialDist = kotlin.math.hypot(
+                                (dotCenterX - scaledCenterX).toDouble(),
+                                (dotCenterY - scaledCenterY).toDouble()
+                            ).toFloat()
 
-                            if (minDist < scaledRange) {
-                                val closeness = (1f - (minDist / scaledRange)).coerceIn(0f, 1f)
+                            if (radialDist < scaledInnerRadius) {
+                                val closeness = (1f - (radialDist / scaledInnerRadius)).coerceIn(0f, 1f)
                                 val sizeFade = if (fadingIntensity > 0f) {
                                     Math.pow(closeness.toDouble(), fadingIntensity.toDouble()).toFloat()
                                 } else {
                                     1f
                                 }
-                                val radius = spacing * 0.62f * maxScale * sizeFade * originalAlpha
+                                val radius = spacing * 0.65f * maxScale * sizeFade * originalAlpha
                                 val shapeCoverage = ((radius - shapeDist) / 0.65f + 0.5f).coerceIn(0f, 1f)
                                 if (shapeCoverage > 0f) {
                                     val alphaFade = if (fadingIntensity > 0f) {
-                                        val t = (sizeFade / 0.22f).coerceIn(0f, 1f)
+                                        val t = (sizeFade / 0.12f).coerceIn(0f, 1f)
                                         t * t * (3f - 2f * t)
                                     } else {
                                         1f
