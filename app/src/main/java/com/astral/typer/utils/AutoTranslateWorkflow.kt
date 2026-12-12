@@ -173,11 +173,10 @@ class AutoTranslateWorkflow(private val context: Context) {
                             )
                         }
 
-                        // Classify each detected text rect as inside or outside bubble
-                        val ordered = sortReadingOrder(textRects).map { tr ->
-                            val isInside = bubbleRects.any { b -> b.contains(tr.centerX(), tr.centerY()) }
-                            tr to !isInside
-                        }
+                        // Group text boxes belonging to the SAME speech bubble into 1 merged region
+                        // so 1 bubble = 1 Set-of-Mark ID (prevents duplicate IDs & swapped dialogues).
+                        val grouped = groupTextRectsByBubble(textRects, bubbleRects)
+                        val ordered = sortReadingOrderPairs(grouped)
 
                         if (ordered.isEmpty()) {
                             emptyList()
@@ -199,7 +198,7 @@ class AutoTranslateWorkflow(private val context: Context) {
                             )
                         }
                     } else {
-                        // Cloud-Only Mode (Zero Local AI): VLM grounding + translation
+                        // Cloud-Only Mode: VLM grounding + translation
                         onProgress(
                             Progress(
                                 phase = "Cloud Vision",
@@ -253,6 +252,25 @@ class AutoTranslateWorkflow(private val context: Context) {
             )
         }
 
+        // Precompute refined bubble cavities (tail-trimmed body + full bubble rect) for all inside-bubble regions.
+        // Works with ZERO local AI (pure CPU paper-color flood-fill) AND uses local bubble rects when available.
+        val refinedBubblesByRegion = HashMap<Int, BubbleCavityResult>()
+        val cleaningBubbleRects = allGlobalBubbles.toMutableList()
+        for ((idx, region) in dedupedRegions.withIndex()) {
+            if (!region.isOutsideBubble) {
+                val localContaining = allGlobalBubbles
+                    .filter { it.contains(region.rect.centerX(), region.rect.centerY()) }
+                    .minByOrNull { it.width() * it.height() }
+                val cavity = inferBubbleBodyCavity(sourceBitmap, region.rect, localContaining)
+                if (cavity != null) {
+                    refinedBubblesByRegion[idx] = cavity
+                    if (localContaining == null) {
+                        cleaningBubbleRects.add(cavity.fullBubbleRect)
+                    }
+                }
+            }
+        }
+
         // Phase 3: Chunked Cleaning / Inpainting (progress 65% -> 88%)
         // Processes regions in memory-bounded vertical chunks (<= 2048px / <= 3M px) so tall webtoons never OOM.
         val inpaintPatches = mutableListOf<InpaintPatch>()
@@ -270,12 +288,54 @@ class AutoTranslateWorkflow(private val context: Context) {
                 )
             )
 
-            val textRectsForMask = dedupedRegions.map { it.rect }
+            // In Cloud-Only mode, VLM box_2d coordinates can be slightly tight by 8-18px and clip edge letters.
+            // Expand Cloud-Only mask search rects safely (clamped to inferred bubble interior when inside a bubble),
+            // and if the local detector model is available, fuse any overlapping local text boxes for pixel-exact coverage.
+            val textRectsForMask = mutableListOf<RectF>()
+            val imgWf = sourceBitmap.width.toFloat()
+            val imgHf = sourceBitmap.height.toFloat()
+
+            for ((idx, region) in dedupedRegions.withIndex()) {
+                val r = RectF(region.rect)
+                if (effectiveDetectionMode == DetectionMode.CLOUD_ONLY) {
+                    val cavity = refinedBubblesByRegion[idx]
+                    if (cavity != null && !region.isOutsideBubble) {
+                        // Expand generously inside the detected bubble body so 100% of glyphs are captured
+                        // while generateTightTextMasks's bubbleInterior mask protects the bubble outline.
+                        val padX = max(14f, r.width() * 0.14f)
+                        val padY = max(14f, r.height() * 0.14f)
+                        r.left = max(cavity.fullBubbleRect.left + 2f, r.left - padX)
+                        r.top = max(cavity.fullBubbleRect.top + 2f, r.top - padY)
+                        r.right = min(cavity.fullBubbleRect.right - 2f, r.right + padX)
+                        r.bottom = min(cavity.fullBubbleRect.bottom - 2f, r.bottom + padY)
+                        // Also cover the entire trimmed body if the VLM box was noticeably smaller than the text
+                        r.union(cavity.bodyRect)
+                    } else {
+                        val pad = if (region.isOutsideBubble) 16f else 18f
+                        r.inset(-pad, -pad)
+                    }
+                    r.left = r.left.coerceIn(0f, imgWf)
+                    r.top = r.top.coerceIn(0f, imgHf)
+                    r.right = r.right.coerceIn(0f, imgWf)
+                    r.bottom = r.bottom.coerceIn(0f, imgHf)
+                }
+                if (r.width() >= 4f && r.height() >= 4f) {
+                    textRectsForMask.add(r)
+                }
+            }
+
+            // Extra mask padding in Cloud-Only ensures zero leftover edge ink fragments
+            val effectiveMaskPadding = if (effectiveDetectionMode == DetectionMode.CLOUD_ONLY) {
+                config.maskPadding + 2
+            } else {
+                config.maskPadding
+            }
+
             val tightPaths = bubbleProcessor.generateTightTextMasks(
                 image = sourceBitmap,
                 textRects = textRectsForMask,
-                bubbleRects = allGlobalBubbles,
-                extraPadding = config.maskPadding
+                bubbleRects = cleaningBubbleRects,
+                extraPadding = effectiveMaskPadding
             )
 
             if (tightPaths.isNotEmpty()) {
@@ -430,32 +490,39 @@ class AutoTranslateWorkflow(private val context: Context) {
             coroutineContext.ensureActive()
             if (region.translatedText.isBlank()) continue
 
-            // Find containing bubble rect if available so text is centered on the true bubble body
-            val containingBubble = if (!region.isOutsideBubble) {
-                allGlobalBubbles
+            // Use tail-trimmed bubble cavity bodyRect when available (accurate center & size without tail offset
+            // and without double-shrinking, since TyperLayoutSolver already applies 10% safe padding).
+            val cavity = refinedBubblesByRegion[idx]
+            val targetRect: RectF
+            val isOval: Boolean
+
+            if (cavity != null && !region.isOutsideBubble) {
+                targetRect = RectF(cavity.bodyRect)
+                isOval = if (region.category == "narration") false else cavity.isOval
+            } else if (!region.isOutsideBubble) {
+                // Fallback for gradient/transparent bubbles where paper-color flood-fill wasn't applicable:
+                // anchor around region.rect (true text center, never pulled into a bubble tail) with gentle margin.
+                val r = RectF(region.rect)
+                val padX = max(10f, r.width() * 0.12f)
+                val padY = max(10f, r.height() * 0.12f)
+                r.inset(-padX, -padY)
+                // Clamp inside local bubble rect if one exists
+                val localContaining = allGlobalBubbles
                     .filter { it.contains(region.rect.centerX(), region.rect.centerY()) }
                     .minByOrNull { it.width() * it.height() }
-            } else null
-
-            val targetRect = if (containingBubble != null) {
-                // Shrink slightly to inscribed interior box (0.82) for comfortable margin
-                val cx = containingBubble.centerX()
-                val cy = containingBubble.centerY()
-                val nw = containingBubble.width() * 0.82f
-                val nh = containingBubble.height() * 0.82f
-                RectF(cx - nw / 2f, cy - nh / 2f, cx + nw / 2f, cy + nh / 2f)
-            } else {
-                // For Cloud-Only inside bubbles or outside text, give a small breathing room
-                val r = RectF(region.rect)
-                if (!region.isOutsideBubble) {
-                    val padX = r.width() * 0.08f
-                    val padY = r.height() * 0.08f
-                    r.inset(-padX, -padY)
+                if (localContaining != null) {
+                    r.left = max(r.left, localContaining.left + 4f)
+                    r.top = max(r.top, localContaining.top + 4f)
+                    r.right = min(r.right, localContaining.right - 4f)
+                    r.bottom = min(r.bottom, localContaining.bottom - 4f)
                 }
-                r
+                targetRect = r
+                isOval = region.category != "narration"
+            } else {
+                // Outside text: fit closely to the detected text rect
+                targetRect = RectF(region.rect)
+                isOval = false
             }
-
-            val isOval = !region.isOutsideBubble && region.category != "narration"
 
             val chosenStyle = when (region.category) {
                 "narration" -> config.narrationStyle ?: config.dialogueStyle
@@ -682,9 +749,62 @@ class AutoTranslateWorkflow(private val context: Context) {
         return if (count > 0) sumLuma / count else 255f
     }
 
-    private fun sortReadingOrder(rects: List<RectF>): List<RectF> {
-        // Top-to-bottom bands (tolerance 60px), left-to-right within same band
-        return rects.sortedWith(Comparator { a, b ->
+    private data class BubbleCavityResult(
+        val fullBubbleRect: RectF,
+        val bodyRect: RectF,
+        val isOval: Boolean
+    )
+
+    /**
+     * Groups all detected text boxes whose center lies inside the same speech bubble into ONE
+     * merged union rect (1 bubble = 1 Set-of-Mark ID). Outside-bubble text boxes remain separate.
+     */
+    private fun groupTextRectsByBubble(
+        textRects: List<RectF>,
+        bubbleRects: List<RectF>
+    ): List<Pair<RectF, Boolean>> {
+        val groupedByBubble = HashMap<Int, RectF>()
+        val outsideRects = mutableListOf<RectF>()
+
+        for (tr in textRects) {
+            var bestBubbleIdx = -1
+            var bestArea = Float.MAX_VALUE
+            for (bIdx in bubbleRects.indices) {
+                val b = bubbleRects[bIdx]
+                if (b.contains(tr.centerX(), tr.centerY())) {
+                    val area = b.width() * b.height()
+                    if (area < bestArea) {
+                        bestArea = area
+                        bestBubbleIdx = bIdx
+                    }
+                }
+            }
+            if (bestBubbleIdx >= 0) {
+                val existing = groupedByBubble[bestBubbleIdx]
+                if (existing == null) {
+                    groupedByBubble[bestBubbleIdx] = RectF(tr)
+                } else {
+                    existing.union(tr)
+                }
+            } else {
+                outsideRects.add(RectF(tr))
+            }
+        }
+
+        val out = mutableListOf<Pair<RectF, Boolean>>()
+        for ((_, mergedRect) in groupedByBubble) {
+            out.add(mergedRect to false)
+        }
+        for (outRect in outsideRects) {
+            out.add(outRect to true)
+        }
+        return out
+    }
+
+    private fun sortReadingOrderPairs(items: List<Pair<RectF, Boolean>>): List<Pair<RectF, Boolean>> {
+        return items.sortedWith(Comparator { p1, p2 ->
+            val a = p1.first
+            val b = p2.first
             val yDiff = a.top - b.top
             if (kotlin.math.abs(yDiff) > 60f) {
                 yDiff.compareTo(0f)
@@ -692,5 +812,249 @@ class AutoTranslateWorkflow(private val context: Context) {
                 a.left.compareTo(b.left)
             }
         })
+    }
+
+    /**
+     * Pure-CPU bubble cavity & tail-trimming analyzer (zero ONNX required):
+     * 1. Crops a search window around the text/bubble rect.
+     * 2. Finds the dominant paper/bubble fill color via 16-bin RGB quantization.
+     * 3. Extracts the connected paper cavity overlapping the text center and fills interior text holes.
+     * 4. Trims narrow speaker tails (rows/columns < 35% of max body span) to obtain the true
+     *    centered `bodyRect` and `isOval` flag for crisp typesetting and spotless cleaning.
+     */
+    private fun inferBubbleBodyCavity(
+        source: Bitmap,
+        textRect: RectF,
+        localBubbleRect: RectF?
+    ): BubbleCavityResult? {
+        val imgW = source.width
+        val imgH = source.height
+
+        val searchRect = if (localBubbleRect != null) {
+            Rect(
+                (localBubbleRect.left.toInt() - 4).coerceIn(0, imgW),
+                (localBubbleRect.top.toInt() - 4).coerceIn(0, imgH),
+                (localBubbleRect.right.toInt() + 4).coerceIn(0, imgW),
+                (localBubbleRect.bottom.toInt() + 4).coerceIn(0, imgH)
+            )
+        } else {
+            val padX = max(36, (textRect.width() * 0.45f).toInt()).coerceAtMost(180)
+            val padY = max(36, (textRect.height() * 0.45f).toInt()).coerceAtMost(180)
+            Rect(
+                (textRect.left.toInt() - padX).coerceIn(0, imgW),
+                (textRect.top.toInt() - padY).coerceIn(0, imgH),
+                (textRect.right.toInt() + padX).coerceIn(0, imgW),
+                (textRect.bottom.toInt() + padY).coerceIn(0, imgH)
+            )
+        }
+
+        val sw = searchRect.width()
+        val sh = searchRect.height()
+        if (sw < 16 || sh < 16 || sw.toLong() * sh.toLong() > 1_500_000L) return null
+
+        val pixels = IntArray(sw * sh)
+        source.getPixels(pixels, 0, sw, searchRect.left, searchRect.top, sw, sh)
+
+        // Quantize RGB around the textRect area to find the bubble's paper color
+        val tx1 = (textRect.left.toInt() - searchRect.left).coerceIn(0, sw - 1)
+        val ty1 = (textRect.top.toInt() - searchRect.top).coerceIn(0, sh - 1)
+        val tx2 = (textRect.right.toInt() - searchRect.left).coerceIn(tx1 + 1, sw)
+        val ty2 = (textRect.bottom.toInt() - searchRect.top).coerceIn(ty1 + 1, sh)
+
+        val bins = IntArray(4096)
+        var textSampleCount = 0
+        for (y in ty1 until ty2) {
+            val row = y * sw
+            for (x in tx1 until tx2) {
+                val p = pixels[row + x]
+                val code = (((p shr 16) and 0xFF) / 16) * 256 +
+                    (((p shr 8) and 0xFF) / 16) * 16 +
+                    ((p and 0xFF) / 16)
+                bins[code]++
+                textSampleCount++
+            }
+        }
+        if (textSampleCount < 16) return null
+
+        var topCode = 0
+        var maxCount = 0
+        for (c in 0 until 4096) {
+            if (bins[c] > maxCount) {
+                maxCount = bins[c]
+                topCode = c
+            }
+        }
+        if (maxCount.toFloat() / textSampleCount < 0.25f) return null
+
+        val paperR = (topCode / 256) * 16 + 8
+        val paperG = ((topCode / 16) % 16) * 16 + 8
+        val paperB = (topCode % 16) * 16 + 8
+
+        val total = sw * sh
+        val paper = BooleanArray(total)
+        for (i in 0 until total) {
+            val p = pixels[i]
+            val dr = ((p shr 16) and 0xFF) - paperR
+            val dg = ((p shr 8) and 0xFF) - paperG
+            val db = (p and 0xFF) - paperB
+            if (dr * dr + dg * dg + db * db <= 36 * 36) {
+                paper[i] = true
+            }
+        }
+
+        // BFS from paper pixels inside textRect to isolate ONLY the enclosing bubble cavity
+        val cavity = BooleanArray(total)
+        val queue = IntArray(total)
+        var head = 0
+        var tail = 0
+        for (y in ty1 until ty2) {
+            val row = y * sw
+            for (x in tx1 until tx2) {
+                val idx = row + x
+                if (paper[idx] && !cavity[idx]) {
+                    cavity[idx] = true
+                    queue[tail++] = idx
+                }
+            }
+        }
+        if (tail == 0) return null
+
+        var touchesBorderCount = 0
+        while (head < tail) {
+            val curr = queue[head++]
+            val cx = curr % sw
+            val cy = curr / sw
+            if (cx == 0 || cx == sw - 1 || cy == 0 || cy == sh - 1) touchesBorderCount++
+
+            if (cx > 0) {
+                val n = curr - 1
+                if (paper[n] && !cavity[n]) { cavity[n] = true; queue[tail++] = n }
+            }
+            if (cx < sw - 1) {
+                val n = curr + 1
+                if (paper[n] && !cavity[n]) { cavity[n] = true; queue[tail++] = n }
+            }
+            if (cy > 0) {
+                val n = curr - sw
+                if (paper[n] && !cavity[n]) { cavity[n] = true; queue[tail++] = n }
+            }
+            if (cy < sh - 1) {
+                val n = curr + sw
+                if (paper[n] && !cavity[n]) { cavity[n] = true; queue[tail++] = n }
+            }
+        }
+
+        // If the flood-fill leaked massively out to the search border (no closed bubble wall), bail out
+        if (localBubbleRect == null && touchesBorderCount > (sw + sh) * 0.45f) {
+            return null
+        }
+
+        // Fill interior holes (letters inside the bubble) by flood-filling !cavity from search border
+        val outside = BooleanArray(total)
+        head = 0
+        tail = 0
+        for (x in 0 until sw) {
+            if (!cavity[x] && !outside[x]) { outside[x] = true; queue[tail++] = x }
+            val bi = (sh - 1) * sw + x
+            if (!cavity[bi] && !outside[bi]) { outside[bi] = true; queue[tail++] = bi }
+        }
+        for (y in 0 until sh) {
+            val li = y * sw
+            if (!cavity[li] && !outside[li]) { outside[li] = true; queue[tail++] = li }
+            val ri = y * sw + (sw - 1)
+            if (!cavity[ri] && !outside[ri]) { outside[ri] = true; queue[tail++] = ri }
+        }
+        while (head < tail) {
+            val curr = queue[head++]
+            val cx = curr % sw
+            val cy = curr / sw
+            if (cx > 0) {
+                val n = curr - 1
+                if (!cavity[n] && !outside[n]) { outside[n] = true; queue[tail++] = n }
+            }
+            if (cx < sw - 1) {
+                val n = curr + 1
+                if (!cavity[n] && !outside[n]) { outside[n] = true; queue[tail++] = n }
+            }
+            if (cy > 0) {
+                val n = curr - sw
+                if (!cavity[n] && !outside[n]) { outside[n] = true; queue[tail++] = n }
+            }
+            if (cy < sh - 1) {
+                val n = curr + sw
+                if (!cavity[n] && !outside[n]) { outside[n] = true; queue[tail++] = n }
+            }
+        }
+
+        // Compute row/col occupancy of filled bubble interior for tail trimming
+        val rowCounts = IntArray(sh)
+        val colCounts = IntArray(sw)
+        var fullMinX = sw; var fullMaxX = 0; var fullMinY = sh; var fullMaxY = 0
+        var filledArea = 0
+        for (y in 0 until sh) {
+            val row = y * sw
+            for (x in 0 until sw) {
+                if (!outside[row + x]) {
+                    rowCounts[y]++
+                    colCounts[x]++
+                    filledArea++
+                    if (x < fullMinX) fullMinX = x
+                    if (x > fullMaxX) fullMaxX = x
+                    if (y < fullMinY) fullMinY = y
+                    if (y > fullMaxY) fullMaxY = y
+                }
+            }
+        }
+        if (filledArea < 100 || fullMaxX <= fullMinX || fullMaxY <= fullMinY) return null
+
+        val maxRowSpan = rowCounts.maxOrNull() ?: 1
+        val maxColSpan = colCounts.maxOrNull() ?: 1
+        val rowThreshold = (maxRowSpan * 0.32f).toInt().coerceAtLeast(6)
+        val colThreshold = (maxColSpan * 0.32f).toInt().coerceAtLeast(6)
+
+        var bodyMinY = fullMinY
+        while (bodyMinY < fullMaxY && rowCounts[bodyMinY] < rowThreshold) bodyMinY++
+        var bodyMaxY = fullMaxY
+        while (bodyMaxY > bodyMinY && rowCounts[bodyMaxY] < rowThreshold) bodyMaxY--
+
+        var bodyMinX = fullMinX
+        while (bodyMinX < fullMaxX && colCounts[bodyMinX] < colThreshold) bodyMinX++
+        var bodyMaxX = fullMaxX
+        while (bodyMaxX > bodyMinX && colCounts[bodyMaxX] < colThreshold) bodyMaxX--
+
+        val bodyW = (bodyMaxX - bodyMinX + 1).toFloat()
+        val bodyH = (bodyMaxY - bodyMinY + 1).toFloat()
+        if (bodyW < 24f || bodyH < 20f) return null
+
+        val fullBubbleRect = RectF(
+            (searchRect.left + fullMinX).toFloat(),
+            (searchRect.top + fullMinY).toFloat(),
+            (searchRect.left + fullMaxX + 1).toFloat(),
+            (searchRect.top + fullMaxY + 1).toFloat()
+        )
+        val bodyRect = RectF(
+            (searchRect.left + bodyMinX).toFloat(),
+            (searchRect.top + bodyMinY).toFloat(),
+            (searchRect.left + bodyMaxX + 1).toFloat(),
+            (searchRect.top + bodyMaxY + 1).toFloat()
+        )
+
+        // Ensure bodyRect wasn't over-trimmed relative to textRect
+        if (bodyRect.width() < textRect.width() * 0.65f || bodyRect.height() < textRect.height() * 0.65f) {
+            return null
+        }
+
+        // Oval vs rectangular narration box via fill ratio inside bodyRect
+        var bodyFilled = 0
+        for (y in bodyMinY..bodyMaxY) {
+            val row = y * sw
+            for (x in bodyMinX..bodyMaxX) {
+                if (!outside[row + x]) bodyFilled++
+            }
+        }
+        val fillRatio = bodyFilled.toFloat() / (bodyW * bodyH).coerceAtLeast(1f)
+        val isOval = fillRatio < 0.88f
+
+        return BubbleCavityResult(fullBubbleRect, bodyRect, isOval)
     }
 }

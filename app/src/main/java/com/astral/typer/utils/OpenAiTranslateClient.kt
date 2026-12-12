@@ -340,9 +340,14 @@ class OpenAiTranslateClient(private val context: Context) {
                 append("\n")
             }
             append("There are ${regions.size} numbered text boxes labeled 1 to ${regions.size}.\n")
-            regions.forEachIndexed { i, (_, isOutside) ->
+            append("Match EACH number strictly to the text INSIDE its colored rectangle.\n")
+            val imgH = stripBitmap.height.coerceAtLeast(1)
+            val imgW = stripBitmap.width.coerceAtLeast(1)
+            regions.forEachIndexed { i, (rect, isOutside) ->
                 val hint = if (isOutside) "outside_bubble" else "inside_bubble"
-                append("Box ${i + 1}: $hint\n")
+                val xPct = ((rect.centerX() / imgW) * 100f).toInt().coerceIn(0, 100)
+                val yPct = ((rect.centerY() / imgH) * 100f).toInt().coerceIn(0, 100)
+                append("Box ${i + 1}: $hint (pos x=${xPct}%, y=${yPct}%)\n")
             }
             append("Return ONLY valid JSON with an array `items` containing an entry for each box ID that has readable text.")
         }
@@ -801,29 +806,49 @@ class OpenAiTranslateClient(private val context: Context) {
     private fun drawSetOfMarkOverlay(source: Bitmap, rects: List<RectF>): Bitmap {
         val copy = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(copy)
+        val palette = intArrayOf(
+            Color.rgb(220, 38, 38),   // Red
+            Color.rgb(37, 99, 235),   // Blue
+            Color.rgb(22, 163, 74),   // Green
+            Color.rgb(217, 119, 6),   // Amber
+            Color.rgb(147, 51, 234),  // Purple
+            Color.rgb(13, 148, 136)   // Teal
+        )
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = max(3f, source.width / 250f)
-            color = Color.rgb(255, 50, 50)
+            strokeWidth = max(3f, source.width / 260f)
         }
         val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.rgb(220, 30, 30)
+        }
+        val badgeBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.WHITE
+            strokeWidth = 2.5f
         }
         val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = max(24f, source.width / 32f)
+            textSize = (source.width / 38f).coerceIn(20f, 34f)
             isFakeBoldText = true
             textAlign = Paint.Align.CENTER
         }
 
         rects.forEachIndexed { idx, r ->
+            val col = palette[idx % palette.size]
+            strokePaint.color = col
+            badgeBg.color = col
             canvas.drawRect(r, strokePaint)
+
             val label = "${idx + 1}"
-            val radius = badgeText.textSize * 0.72f
-            val cx = (r.left + radius).coerceIn(radius, copy.width - radius)
-            val cy = (r.top + radius).coerceIn(radius, copy.height - radius)
+            val radius = (badgeText.textSize * 0.68f).coerceIn(14f, 24f)
+            // Place badge just above top-left corner so it doesn't cover text inside the box
+            val preferredCx = r.left + radius * 0.6f
+            val preferredCy = if (r.top >= radius * 2.2f) r.top - radius * 0.7f else r.top + radius * 0.8f
+            val cx = preferredCx.coerceIn(radius + 2f, copy.width - radius - 2f)
+            val cy = preferredCy.coerceIn(radius + 2f, copy.height - radius - 2f)
+
             canvas.drawCircle(cx, cy, radius, badgeBg)
+            canvas.drawCircle(cx, cy, radius, badgeBorder)
             val fm = badgeText.fontMetrics
             canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) / 2f, badgeText)
         }
