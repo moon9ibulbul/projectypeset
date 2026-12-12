@@ -1848,7 +1848,6 @@ class EditorActivity : AppCompatActivity() {
         ))
 
         addEffectCard("Chromatic", TextEffectType.CHROMATIC_ABERRATION)
-        addEffectCard("Chromatic 2", TextEffectType.CHROMATIC_ABERRATION_2)
         addEffectCard("Glitch 1", TextEffectType.GLITCH)
         addEffectCard("Glitch 2", TextEffectType.GLITCH2)
         addEffectCard("Pixelation", TextEffectType.PIXELATION)
@@ -2380,7 +2379,15 @@ class EditorActivity : AppCompatActivity() {
                 })
                 settingsLayout.addView(sDensity)
 
-                // 5. Range Slider (0 to 150, visible only if "OUTER")
+                // 5. Inner Continuous Checkbox (visible only if "INNER")
+                val cbInnerContinuous = android.widget.CheckBox(this).apply {
+                    text = "Continuous"
+                    setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+                    isChecked = stylableLayer.isHalftoneInnerContinuous
+                    setPadding(0, 12, 0, 4)
+                }
+
+                // 6. Range Slider (0 to 150, visible for OUTER or range-limited INNER)
                 val initialRange = stylableLayer.halftoneRange.toInt().coerceIn(0, 150)
                 val sRange = createSlider("Range: $initialRange", initialRange, 150) {
                     stylableLayer.halftoneRange = it.toFloat()
@@ -2397,7 +2404,7 @@ class EditorActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(s: SeekBar?) {}
                 })
 
-                // 6. Fading Intensity Slider (0.0 to 5.0, mapped as 0..50, visible only if "OUTER")
+                // 7. Fading Intensity Slider (0.0 to 5.0, mapped as 0..50, visible for OUTER or range-limited INNER)
                 val initialFadingVal = (stylableLayer.halftoneFadingIntensity * 10f).toInt().coerceIn(0, 50)
                 val sFading = createSlider("Fading Intensity: ${initialFadingVal / 10f}", initialFadingVal, 50) {
                     stylableLayer.halftoneFadingIntensity = it / 10f
@@ -2414,19 +2421,70 @@ class EditorActivity : AppCompatActivity() {
                     override fun onStopTrackingTouch(s: SeekBar?) {}
                 })
 
+                // 8. Inner Halftone Offset X (DX) & Offset Y (DY) Sliders (-300 to +300, visible only if "INNER")
+                val initialOffsetX = stylableLayer.halftoneOffsetX.toInt().coerceIn(-300, 300)
+                val sOffsetX = createSlider("DX: $initialOffsetX", initialOffsetX + 300, 600) {
+                    stylableLayer.halftoneOffsetX = (it - 300).toFloat()
+                    canvasView.invalidate()
+                }
+                val tvOffsetX = sOffsetX.findViewWithTag<TextView>("SLIDER_LABEL")
+                sOffsetX.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        val dxVal = p - 300
+                        stylableLayer.halftoneOffsetX = dxVal.toFloat()
+                        tvOffsetX?.text = "DX: $dxVal"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+
+                val initialOffsetY = stylableLayer.halftoneOffsetY.toInt().coerceIn(-300, 300)
+                val sOffsetY = createSlider("DY: $initialOffsetY", initialOffsetY + 300, 600) {
+                    stylableLayer.halftoneOffsetY = (it - 300).toFloat()
+                    canvasView.invalidate()
+                }
+                val tvOffsetY = sOffsetY.findViewWithTag<TextView>("SLIDER_LABEL")
+                sOffsetY.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        val dyVal = p - 300
+                        stylableLayer.halftoneOffsetY = dyVal.toFloat()
+                        tvOffsetY?.text = "DY: $dyVal"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+
                 fun updateSlidersVisibility(type: String) {
                     if (type == "OUTER") {
+                        cbInnerContinuous.visibility = View.GONE
                         sRange.visibility = View.VISIBLE
                         sFading.visibility = View.VISIBLE
+                        sOffsetX.visibility = View.GONE
+                        sOffsetY.visibility = View.GONE
                     } else {
-                        sRange.visibility = View.GONE
-                        sFading.visibility = View.GONE
+                        cbInnerContinuous.visibility = View.VISIBLE
+                        val showRangeFade = !stylableLayer.isHalftoneInnerContinuous
+                        sRange.visibility = if (showRangeFade) View.VISIBLE else View.GONE
+                        sFading.visibility = if (showRangeFade) View.VISIBLE else View.GONE
+                        sOffsetX.visibility = View.VISIBLE
+                        sOffsetY.visibility = View.VISIBLE
                     }
                 }
 
+                cbInnerContinuous.setOnCheckedChangeListener { _, isChecked ->
+                    stylableLayer.isHalftoneInnerContinuous = isChecked
+                    updateSlidersVisibility(stylableLayer.halftoneType)
+                    canvasView.invalidate()
+                }
+
                 updateSlidersVisibility(stylableLayer.halftoneType)
+                settingsLayout.addView(cbInnerContinuous)
                 settingsLayout.addView(sRange)
                 settingsLayout.addView(sFading)
+                settingsLayout.addView(sOffsetX)
+                settingsLayout.addView(sOffsetY)
 
                 spinnerType.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -3337,6 +3395,111 @@ class EditorActivity : AppCompatActivity() {
                 settingsLayout.addView(s1)
         }
         if (isEffectActive(TextEffectType.CHROMATIC_ABERRATION) || isEffectActive(TextEffectType.CHROMATIC_ABERRATION_2)) {
+                // Shader Version Toggle: Shader 1 vs Shader 2
+                val shaderRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 4, 0, 12)
+                }
+                val shaderLabel = TextView(this).apply {
+                    text = "Shader:"
+                    setTextColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appTextColorPrimary))
+                    textSize = 12f
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, 16, 0) }
+                }
+                shaderRow.addView(shaderLabel)
+
+                val currentBlur = stylableLayer.chromaticBlur
+                val s3 = createSlider("Blur: ${currentBlur.toInt()}", currentBlur.toInt(), 30) {
+                    stylableLayer.chromaticBlur = it.toFloat()
+                    canvasView.invalidate()
+                }
+                val tv3 = s3.findViewWithTag<TextView>("SLIDER_LABEL")
+                s3.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
+                        stylableLayer.chromaticBlur = p.toFloat()
+                        tv3?.text = "Blur: $p"
+                        canvasView.invalidate()
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+
+                var btnChromaticShader1Ref: android.widget.Button? = null
+                var btnChromaticShader2Ref: android.widget.Button? = null
+
+                fun normalizeChromaticSlot() {
+                    if (stylableLayer.currentEffect == TextEffectType.CHROMATIC_ABERRATION_2) stylableLayer.currentEffect = TextEffectType.CHROMATIC_ABERRATION
+                    if (stylableLayer.secondaryEffect == TextEffectType.CHROMATIC_ABERRATION_2) stylableLayer.secondaryEffect = TextEffectType.CHROMATIC_ABERRATION
+                    if (stylableLayer.tertiaryEffect == TextEffectType.CHROMATIC_ABERRATION_2) stylableLayer.tertiaryEffect = TextEffectType.CHROMATIC_ABERRATION
+                }
+
+                fun updateChromaticShaderButtons() {
+                    val isV2 = stylableLayer.chromaticShaderVersion == 2 || isEffectActive(TextEffectType.CHROMATIC_ABERRATION_2)
+                    val isV1 = !isV2
+                    btnChromaticShader1Ref?.apply {
+                        setTextColor(if (isV1) Color.CYAN else Color.WHITE)
+                        background = GradientDrawable().apply {
+                            setColor(if (isV1) Color.parseColor("#3300FFFF") else Color.parseColor("#333333"))
+                            cornerRadius = dpToPx(8).toFloat()
+                            if (isV1) setStroke(dpToPx(1), Color.CYAN)
+                        }
+                    }
+                    btnChromaticShader2Ref?.apply {
+                        setTextColor(if (isV2) Color.CYAN else Color.WHITE)
+                        background = GradientDrawable().apply {
+                            setColor(if (isV2) Color.parseColor("#3300FFFF") else Color.parseColor("#333333"))
+                            cornerRadius = dpToPx(8).toFloat()
+                            if (isV2) setStroke(dpToPx(1), Color.CYAN)
+                        }
+                    }
+                    s3.visibility = if (isV2) View.VISIBLE else View.GONE
+                }
+
+                val btnChromaticShader1 = android.widget.Button(this).apply {
+                    text = "Shader 1"
+                    textSize = 11f
+                    isAllCaps = false
+                    layoutParams = LinearLayout.LayoutParams(dpToPx(90), dpToPx(36)).apply {
+                        setMargins(0, 0, 8, 0)
+                    }
+                    setOnClickListener {
+                        normalizeChromaticSlot()
+                        stylableLayer.chromaticShaderVersion = 1
+                        updateChromaticShaderButtons()
+                        canvasView.invalidate()
+                    }
+                }
+                btnChromaticShader1Ref = btnChromaticShader1
+                shaderRow.addView(btnChromaticShader1)
+
+                val btnChromaticShader2 = android.widget.Button(this).apply {
+                    text = "Shader 2"
+                    textSize = 11f
+                    isAllCaps = false
+                    layoutParams = LinearLayout.LayoutParams(dpToPx(90), dpToPx(36))
+                    setOnClickListener {
+                        normalizeChromaticSlot()
+                        stylableLayer.chromaticShaderVersion = 2
+                        if (stylableLayer.chromaticShift == 0f) stylableLayer.chromaticShift = 7f
+                        if (stylableLayer.chromaticBlur == 0f) {
+                            stylableLayer.chromaticBlur = 8f
+                            s3.findViewWithTag<SeekBar>("SLIDER_BAR")?.progress = 8
+                            tv3?.text = "Blur: 8"
+                        }
+                        updateChromaticShaderButtons()
+                        canvasView.invalidate()
+                    }
+                }
+                btnChromaticShader2Ref = btnChromaticShader2
+                shaderRow.addView(btnChromaticShader2)
+
+                updateChromaticShaderButtons()
+                settingsLayout.addView(shaderRow)
+
                 // Chromatic Palette Control
                 val scrollPalette = HorizontalScrollView(this).apply {
                     isHorizontalScrollBarEnabled = false
@@ -3456,24 +3619,7 @@ class EditorActivity : AppCompatActivity() {
                 })
                 settingsLayout.addView(s2)
 
-                if (isEffectActive(TextEffectType.CHROMATIC_ABERRATION_2)) {
-                    val currentBlur = stylableLayer.chromaticBlur
-                    val s3 = createSlider("Blur: ${currentBlur.toInt()}", currentBlur.toInt(), 30) {
-                        stylableLayer.chromaticBlur = it.toFloat()
-                        canvasView.invalidate()
-                    }
-                    val tv3 = s3.findViewWithTag<TextView>("SLIDER_LABEL")
-                    s3.findViewWithTag<SeekBar>("SLIDER_BAR")?.setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(s: SeekBar?, p: Int, b: Boolean) {
-                            stylableLayer.chromaticBlur = p.toFloat()
-                            tv3?.text = "Blur: $p"
-                            canvasView.invalidate()
-                        }
-                        override fun onStartTrackingTouch(s: SeekBar?) {}
-                        override fun onStopTrackingTouch(s: SeekBar?) {}
-                    })
-                    settingsLayout.addView(s3)
-                }
+                settingsLayout.addView(s3)
         }
 
         if (isEffectActive(TextEffectType.TEXT_DECAY)) {

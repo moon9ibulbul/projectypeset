@@ -239,6 +239,9 @@ class ShapeLayer(
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
     override var halftoneGradientAngle: Int = 90
+    override var isHalftoneInnerContinuous: Boolean = true
+    override var halftoneOffsetX: Float = 0f
+    override var halftoneOffsetY: Float = 0f
 
     @Transient private var deferPostEffectsToHardware: Boolean = false
     @Transient private var suppressShadowsInBase: Boolean = false
@@ -267,6 +270,7 @@ class ShapeLayer(
     override var chromaticColors: IntArray = intArrayOf(0xFF00FFFF.toInt(), 0xFFFFFF00.toInt(), 0xFFFF00FF.toInt())
     override var chromaticAngle: Float = 0f
     override var chromaticBlur: Float = 8f
+    override var chromaticShaderVersion: Int = 1
 
     // Fiery
     override var fieryColor: Int = Color.rgb(255, 100, 0)
@@ -553,6 +557,10 @@ class ShapeLayer(
         result = 31 * result + isHalftoneSecondColor.hashCode()
         result = 31 * result + halftoneSecondColor
         result = 31 * result + halftoneGradientAngle
+        result = 31 * result + isHalftoneInnerContinuous.hashCode()
+        result = 31 * result + halftoneOffsetX.hashCode()
+        result = 31 * result + halftoneOffsetY.hashCode()
+        result = 31 * result + chromaticShaderVersion
         result = 31 * result + deferPostEffectsToHardware.hashCode()
         result = 31 * result + suppressShadowsInBase.hashCode()
         result = 31 * result + drawShadowsOnlyMode.hashCode()
@@ -712,6 +720,7 @@ class ShapeLayer(
             it == TextEffectType.BEVEL_EMBOSS ||
             it == TextEffectType.BLOCK_EXTRUDE_3D ||
             it == TextEffectType.INK_BLEED ||
+            (it == TextEffectType.CHROMATIC_ABERRATION && chromaticShaderVersion == 2) ||
             it == TextEffectType.CHROMATIC_ABERRATION_2
         }
         val useHardwareTransformEffects = hasTransform && hasHardwareShaderEffect && canvas.isHardwareAccelerated
@@ -956,7 +965,7 @@ class ShapeLayer(
             val targetBmpW = ceil(bounds.width() * qualityScale).toInt()
             val targetBmpH = ceil(bounds.height() * qualityScale).toInt()
 
-            val shapeHash = listOf(shapeName, w, h, color, warpRows, warpCols, warpMesh?.contentHashCode() ?: 0, perspectivePoints?.contentHashCode() ?: 0, qualityScale, (viewScale >= 0.2f), isRoughStroke, roughStrokeRoughness, isGradient, gradientStartColor, gradientEndColor, gradientAngle, hasMiddleColor, gradientMiddleColor, gradientStartPos, gradientMiddlePos, gradientEndPos, gradientStrength, isGradientText, isGradientStroke1, isGradientStroke2, isGradientStroke3, isGradientShadow, isDropShadowIncludeStroke, isMotionShadow, isMotionShadowIncludeStroke, isMotionShadowTwoWay, motionShadowAngle, motionShadowDistance, motionShadowDx, motionShadowDy, motionShadowThickness, motionShadowSmoothness, motionShadowKernelSize, shadowColor, shadowRadius, shadowDx, shadowDy, shadowThickness).hashCode()
+            val shapeHash = listOf(shapeName, w, h, color, warpRows, warpCols, warpMesh?.contentHashCode() ?: 0, perspectivePoints?.contentHashCode() ?: 0, qualityScale, (viewScale >= 0.2f), isDrawingClippingMask, isRoughStroke, roughStrokeRoughness, isGradient, gradientStartColor, gradientEndColor, gradientAngle, hasMiddleColor, gradientMiddleColor, gradientStartPos, gradientMiddlePos, gradientEndPos, gradientStrength, isGradientText, isGradientStroke1, isGradientStroke2, isGradientStroke3, isGradientShadow, isDropShadowIncludeStroke, isMotionShadow, isMotionShadowIncludeStroke, isMotionShadowTwoWay, motionShadowAngle, motionShadowDistance, motionShadowDx, motionShadowDy, motionShadowThickness, motionShadowSmoothness, motionShadowKernelSize, shadowColor, shadowRadius, shadowDx, shadowDy, shadowThickness).hashCode()
             if (morphedBmpCache == null || morphedBmpCache!!.isRecycled || morphedBmpCache!!.width != targetBmpW || morphedBmpCache!!.height != targetBmpH || morphedBmpHash != shapeHash) {
                 recycleMorphedCaches()
                 val morphedBmp = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
@@ -1179,7 +1188,7 @@ class ShapeLayer(
             val targetBmpW = ceil(bounds.width() * qualityScale).toInt()
             val targetBmpH = ceil(bounds.height() * qualityScale).toInt()
 
-            val shapeHash = listOf(shapeName, w, h, color, warpRows, warpCols, warpMesh?.contentHashCode() ?: 0, perspectivePoints?.contentHashCode() ?: 0, qualityScale, (viewScale >= 0.2f), isRoughStroke, roughStrokeRoughness, isDropShadowIncludeStroke, isMotionShadow, isMotionShadowIncludeStroke, isMotionShadowTwoWay, motionShadowAngle, motionShadowDistance, motionShadowDx, motionShadowDy, motionShadowThickness, motionShadowSmoothness, motionShadowKernelSize, shadowColor, shadowRadius, shadowDx, shadowDy, shadowThickness).hashCode()
+            val shapeHash = listOf(shapeName, w, h, color, warpRows, warpCols, warpMesh?.contentHashCode() ?: 0, perspectivePoints?.contentHashCode() ?: 0, qualityScale, (viewScale >= 0.2f), isDrawingClippingMask, isRoughStroke, roughStrokeRoughness, isDropShadowIncludeStroke, isMotionShadow, isMotionShadowIncludeStroke, isMotionShadowTwoWay, motionShadowAngle, motionShadowDistance, motionShadowDx, motionShadowDy, motionShadowThickness, motionShadowSmoothness, motionShadowKernelSize, shadowColor, shadowRadius, shadowDx, shadowDy, shadowThickness).hashCode()
             if (morphedBmpCache == null || morphedBmpCache!!.isRecycled || morphedBmpCache!!.width != targetBmpW || morphedBmpCache!!.height != targetBmpH || morphedBmpHash != shapeHash) {
                 recycleMorphedCaches()
                 val morphedBmp = Bitmap.createBitmap(targetBmpW, targetBmpH, Bitmap.Config.ARGB_8888)
@@ -1978,6 +1987,19 @@ class ShapeLayer(
                     )
                 }
                 TextEffectType.CHROMATIC_ABERRATION -> {
+                    if (chromaticShaderVersion == 2) {
+                        com.astral.typer.utils.NewEffectsHelper.applyChromatic2(
+                            this,
+                            targetCanvas,
+                            nodeW,
+                            nodeH,
+                            recordTranslateX,
+                            recordTranslateY,
+                            drawTranslateX,
+                            drawTranslateY,
+                            drawInner
+                        )
+                    } else {
                     var useRenderEffect = false
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && targetCanvas.isHardwareAccelerated) {
                         try {
@@ -2123,6 +2145,7 @@ class ShapeLayer(
                         } else {
                             drawInner(targetCanvas)
                         }
+                    }
                     }
                 }
                 TextEffectType.PIXELATION -> {
@@ -3054,7 +3077,10 @@ class ShapeLayer(
                 }
                 TextEffectType.LONG_SHADOW -> effectExpansion = Math.max(effectExpansion, longShadowLength)
                 TextEffectType.RADIAL_BLUR -> effectExpansion = Math.max(effectExpansion, 50f + radialBlurMotionStrength * 0.5f)
-                TextEffectType.CHROMATIC_ABERRATION -> effectExpansion = Math.max(effectExpansion, chromaticShift)
+                TextEffectType.CHROMATIC_ABERRATION -> {
+                    val cPad = if (chromaticShaderVersion == 2) chromaticShift + chromaticBlur * 2f else chromaticShift
+                    effectExpansion = Math.max(effectExpansion, cPad)
+                }
                 TextEffectType.CHROMATIC_ABERRATION_2 -> effectExpansion = Math.max(effectExpansion, chromaticShift + chromaticBlur * 2f)
                 TextEffectType.GLITCH -> effectExpansion = Math.max(effectExpansion, 100f * glitchIntensity)
                 TextEffectType.GLITCH2 -> effectExpansion = Math.max(effectExpansion, glitchDistance)
@@ -3364,7 +3390,7 @@ class ShapeLayer(
         newLayer.motionBlurWeightMode = motionBlurWeightMode
         newLayer.motionBlurShaderVersion = motionBlurShaderVersion
         newLayer.halftoneDotSize = halftoneDotSize; newLayer.halftoneDotColor = halftoneDotColor; newLayer.halftoneThreshold = halftoneThreshold
-        newLayer.halftoneType = halftoneType; newLayer.halftoneAlpha = halftoneAlpha; newLayer.halftoneRange = halftoneRange; newLayer.halftoneDensity = halftoneDensity; newLayer.halftoneFadingIntensity = halftoneFadingIntensity; newLayer.halftoneShape = halftoneShape; newLayer.isHalftoneSecondColor = isHalftoneSecondColor; newLayer.halftoneSecondColor = halftoneSecondColor; newLayer.halftoneGradientAngle = halftoneGradientAngle; newLayer.neonRadius = neonRadius; newLayer.neonColor = neonColor; newLayer.neonAlpha = neonAlpha; newLayer.neonInnerStrength = neonInnerStrength; newLayer.neonOuterStrength = neonOuterStrength; newLayer.neonKnockout = neonKnockout; newLayer.neonQuality = neonQuality; newLayer.glitchIntensity = glitchIntensity; newLayer.glitchAmount = glitchAmount; newLayer.glitchDistance = glitchDistance; newLayer.glitchDirection = glitchDirection; newLayer.pixelBlockSize = pixelBlockSize; newLayer.chromaticShift = chromaticShift; newLayer.chromaticColors = chromaticColors.clone(); newLayer.chromaticAngle = chromaticAngle; newLayer.chromaticBlur = chromaticBlur; newLayer.effectSeed = effectSeed; newLayer.glitchSeed = glitchSeed; newLayer.decaySeed = decaySeed; newLayer.fieryColor = fieryColor; newLayer.fieryIntensity = fieryIntensity; newLayer.wavyIntensity = wavyIntensity; newLayer.wavyFrequency = wavyFrequency; newLayer.particleSize = particleSize; newLayer.particleSpread = particleSpread; newLayer.particleDissolveAngle = particleDissolveAngle; newLayer.multiGradientColors = multiGradientColors.clone(); newLayer.multiGradientAngle = multiGradientAngle; newLayer.multiGradientPositions = multiGradientPositions?.clone(); newLayer.radialBlurInnerRadius = radialBlurInnerRadius; newLayer.radialBlurMotionStrength = radialBlurMotionStrength
+        newLayer.halftoneType = halftoneType; newLayer.halftoneAlpha = halftoneAlpha; newLayer.halftoneRange = halftoneRange; newLayer.halftoneDensity = halftoneDensity; newLayer.halftoneFadingIntensity = halftoneFadingIntensity; newLayer.halftoneShape = halftoneShape; newLayer.isHalftoneSecondColor = isHalftoneSecondColor; newLayer.halftoneSecondColor = halftoneSecondColor; newLayer.halftoneGradientAngle = halftoneGradientAngle; newLayer.isHalftoneInnerContinuous = isHalftoneInnerContinuous; newLayer.halftoneOffsetX = halftoneOffsetX; newLayer.halftoneOffsetY = halftoneOffsetY; newLayer.neonRadius = neonRadius; newLayer.neonColor = neonColor; newLayer.neonAlpha = neonAlpha; newLayer.neonInnerStrength = neonInnerStrength; newLayer.neonOuterStrength = neonOuterStrength; newLayer.neonKnockout = neonKnockout; newLayer.neonQuality = neonQuality; newLayer.glitchIntensity = glitchIntensity; newLayer.glitchAmount = glitchAmount; newLayer.glitchDistance = glitchDistance; newLayer.glitchDirection = glitchDirection; newLayer.pixelBlockSize = pixelBlockSize; newLayer.chromaticShift = chromaticShift; newLayer.chromaticColors = chromaticColors.clone(); newLayer.chromaticAngle = chromaticAngle; newLayer.chromaticBlur = chromaticBlur; newLayer.chromaticShaderVersion = chromaticShaderVersion; newLayer.effectSeed = effectSeed; newLayer.glitchSeed = glitchSeed; newLayer.decaySeed = decaySeed; newLayer.fieryColor = fieryColor; newLayer.fieryIntensity = fieryIntensity; newLayer.wavyIntensity = wavyIntensity; newLayer.wavyFrequency = wavyFrequency; newLayer.particleSize = particleSize; newLayer.particleSpread = particleSpread; newLayer.particleDissolveAngle = particleDissolveAngle; newLayer.multiGradientColors = multiGradientColors.clone(); newLayer.multiGradientAngle = multiGradientAngle; newLayer.multiGradientPositions = multiGradientPositions?.clone(); newLayer.radialBlurInnerRadius = radialBlurInnerRadius; newLayer.radialBlurMotionStrength = radialBlurMotionStrength
         newLayer.radialBlurCenterX = radialBlurCenterX; newLayer.radialBlurCenterY = radialBlurCenterY
         newLayer.decaySeed = decaySeed; newLayer.woodScratchSeed = woodScratchSeed
         newLayer.woodScratchIntensity = woodScratchIntensity; newLayer.woodScratchColor = woodScratchColor
@@ -3555,6 +3581,8 @@ class ShapeLayer(
         tailWavyIntensity *= 2f
         halftoneDotSize *= 2f
         halftoneRange *= 2f
+        halftoneOffsetX *= 2f
+        halftoneOffsetY *= 2f
         halftoneDensity /= 2f
         wavyIntensity *= 2f
         fieryIntensity *= 2f

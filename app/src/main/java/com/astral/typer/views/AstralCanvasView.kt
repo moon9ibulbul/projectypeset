@@ -59,7 +59,8 @@ class AstralCanvasView @JvmOverloads constructor(
 
     // Drawing Tools
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tileDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tileDrawPaint = Paint().apply { isAntiAlias = false }
+    private val tileFilteredDrawPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { isAntiAlias = false; isDither = true }
     private val filteredBitmapDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rawPanelDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clippingMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2263,9 +2264,9 @@ class AstralCanvasView @JvmOverloads constructor(
         val srcH = canvasHeight.toFloat()
         val baseW = getCutCanvasBaseWidth()
         val baseH = getCutCanvasBaseHeight()
-        val cropLeft = cutCanvasCropRect.left
-        val cropTop = cutCanvasCropRect.top
         val fineAngle = cutCanvasFineAngle
+        val cropLeft = if (fineAngle == 0f) cutCanvasCropRect.left.roundToInt().toFloat() else cutCanvasCropRect.left
+        val cropTop = if (fineAngle == 0f) cutCanvasCropRect.top.roundToInt().toFloat() else cutCanvasCropRect.top
         val mirrorH = cutCanvasMirrorH
         val mirrorV = cutCanvasMirrorV
         val quarterTurns = cutCanvasQuarterTurns
@@ -2297,10 +2298,37 @@ class AstralCanvasView @JvmOverloads constructor(
         c.rotate(quarterTurns * 90f)
         c.translate(-srcW * 0.5f, -srcH * 0.5f)
 
-        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        for (tile in tilesSnapshot) {
-            if (!tile.bitmap.isRecycled) {
-                c.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, drawPaint)
+        var drewStitched = false
+        if (fineAngle != 0f && tilesSnapshot.size > 1 && canvasWidth.toLong() * canvasHeight.toLong() <= 16_000_000L) {
+            var fullSrc: android.graphics.Bitmap? = null
+            try {
+                fullSrc = android.graphics.Bitmap.createBitmap(canvasWidth, canvasHeight, android.graphics.Bitmap.Config.ARGB_8888)
+                val srcCanvas = Canvas(fullSrc)
+                val copyPaint = Paint().apply { isAntiAlias = false; isFilterBitmap = false }
+                for (tile in tilesSnapshot) {
+                    if (!tile.bitmap.isRecycled) {
+                        srcCanvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, copyPaint)
+                    }
+                }
+                val rotatedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { isDither = true }
+                c.drawBitmap(fullSrc, 0f, 0f, rotatedPaint)
+                drewStitched = true
+            } catch (_: OutOfMemoryError) {
+                drewStitched = false
+            } finally {
+                fullSrc?.recycle()
+            }
+        }
+
+        if (!drewStitched) {
+            val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                isAntiAlias = false
+                isDither = true
+            }
+            for (tile in tilesSnapshot) {
+                if (!tile.bitmap.isRecycled) {
+                    c.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, drawPaint)
+                }
             }
         }
         c.restore()
@@ -2317,6 +2345,8 @@ class AstralCanvasView @JvmOverloads constructor(
         val srcH = canvasHeight.toFloat()
         val baseW = getCutCanvasBaseWidth()
         val baseH = getCutCanvasBaseHeight()
+        val cropLeft = if (cutCanvasFineAngle == 0f) cutCanvasCropRect.left.roundToInt().toFloat() else cutCanvasCropRect.left
+        val cropTop = if (cutCanvasFineAngle == 0f) cutCanvasCropRect.top.roundToInt().toFloat() else cutCanvasCropRect.top
 
         // Transform existing layers so they remain aligned with the cropped/rotated/mirrored canvas
         if (layers.isNotEmpty()) {
@@ -2326,7 +2356,7 @@ class AstralCanvasView @JvmOverloads constructor(
             m.postRotate(cutCanvasQuarterTurns * 90f)
             m.postScale(if (cutCanvasMirrorH) -1f else 1f, if (cutCanvasMirrorV) -1f else 1f)
             m.postRotate(cutCanvasFineAngle)
-            m.postTranslate(baseW * 0.5f - cutCanvasCropRect.left, baseH * 0.5f - cutCanvasCropRect.top)
+            m.postTranslate(baseW * 0.5f - cropLeft, baseH * 0.5f - cropTop)
 
             val totalRotation = cutCanvasQuarterTurns * 90f + cutCanvasFineAngle
             val pt = FloatArray(2)
@@ -3699,7 +3729,14 @@ class AstralCanvasView @JvmOverloads constructor(
             color = canvasColor
             style = Paint.Style.FILL
         }
-        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            isAntiAlias = false
+            isDither = true
+        }
+        val copyPaint = Paint().apply {
+            isAntiAlias = false
+            isFilterBitmap = false
+        }
 
         val newTiles = mutableListOf<ImageTile>()
         val srcQueryRect = RectF()
@@ -3725,15 +3762,54 @@ class AstralCanvasView @JvmOverloads constructor(
                     (y + tileH + 2f) / scaleY
                 )
 
-                c.save()
-                c.translate(-x.toFloat(), -y.toFloat())
-                c.scale(scaleX, scaleY)
-                for (srcTile in tilesSnapshot) {
-                    if (!srcTile.bitmap.isRecycled && RectF.intersects(srcTile.rect, srcQueryRect)) {
-                        c.drawBitmap(srcTile.bitmap, srcTile.rect.left, srcTile.rect.top, drawPaint)
+                val srcL = kotlin.math.floor(srcQueryRect.left.toDouble()).toInt().coerceIn(0, canvasWidth)
+                val srcT = kotlin.math.floor(srcQueryRect.top.toDouble()).toInt().coerceIn(0, canvasHeight)
+                val srcR = kotlin.math.ceil(srcQueryRect.right.toDouble()).toInt().coerceIn(0, canvasWidth)
+                val srcB = kotlin.math.ceil(srcQueryRect.bottom.toDouble()).toInt().coerceIn(0, canvasHeight)
+                val patchW = srcR - srcL
+                val patchH = srcB - srcT
+
+                var drewViaPatch = false
+                if (tilesSnapshot.size > 1 && patchW > 0 && patchH > 0 && patchW.toLong() * patchH.toLong() <= 4_000_000L) {
+                    var srcPatch: android.graphics.Bitmap? = null
+                    try {
+                        srcPatch = android.graphics.Bitmap.createBitmap(patchW, patchH, android.graphics.Bitmap.Config.ARGB_8888)
+                        val patchCanvas = Canvas(srcPatch)
+                        patchCanvas.drawRect(0f, 0f, patchW.toFloat(), patchH.toFloat(), bgPaint)
+                        for (srcTile in tilesSnapshot) {
+                            if (!srcTile.bitmap.isRecycled && RectF.intersects(srcTile.rect, srcQueryRect)) {
+                                patchCanvas.drawBitmap(
+                                    srcTile.bitmap,
+                                    srcTile.rect.left - srcL.toFloat(),
+                                    srcTile.rect.top - srcT.toFloat(),
+                                    copyPaint
+                                )
+                            }
+                        }
+                        c.save()
+                        c.translate(-x.toFloat(), -y.toFloat())
+                        c.scale(scaleX, scaleY)
+                        c.drawBitmap(srcPatch, srcL.toFloat(), srcT.toFloat(), drawPaint)
+                        c.restore()
+                        drewViaPatch = true
+                    } catch (_: OutOfMemoryError) {
+                        drewViaPatch = false
+                    } finally {
+                        srcPatch?.recycle()
                     }
                 }
-                c.restore()
+
+                if (!drewViaPatch) {
+                    c.save()
+                    c.translate(-x.toFloat(), -y.toFloat())
+                    c.scale(scaleX, scaleY)
+                    for (srcTile in tilesSnapshot) {
+                        if (!srcTile.bitmap.isRecycled && RectF.intersects(srcTile.rect, srcQueryRect)) {
+                            c.drawBitmap(srcTile.bitmap, srcTile.rect.left, srcTile.rect.top, drawPaint)
+                        }
+                    }
+                    c.restore()
+                }
 
                 newTiles.add(ImageTile(tileBmp, RectF(x.toFloat(), y.toFloat(), (x + tileW).toFloat(), (y + tileH).toFloat())))
             }
@@ -4240,7 +4316,7 @@ class AstralCanvasView @JvmOverloads constructor(
                 } else {
                     for (tile in backgroundTiles) {
                         if (!tile.bitmap.isRecycled) {
-                            canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, filteredBitmapDrawPaint)
+                            canvas.drawBitmap(tile.bitmap, tile.rect.left, tile.rect.top, tileFilteredDrawPaint)
                         }
                     }
                 }

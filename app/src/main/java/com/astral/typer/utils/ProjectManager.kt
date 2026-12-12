@@ -310,6 +310,10 @@ object ProjectManager {
         var isHalftoneSecondColor: Boolean? = null
         var halftoneSecondColor: Int? = null
         var halftoneGradientAngle: Int? = null
+        var isHalftoneInnerContinuous: Boolean? = null
+        var halftoneOffsetX: Float? = null
+        var halftoneOffsetY: Float? = null
+        var chromaticShaderVersion: Int? = null
     }
 
     data class SessionInfo(
@@ -718,6 +722,10 @@ object ProjectManager {
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
                         halftoneGradientAngle = layer.halftoneGradientAngle
+                        isHalftoneInnerContinuous = layer.isHalftoneInnerContinuous
+                        halftoneOffsetX = layer.halftoneOffsetX
+                        halftoneOffsetY = layer.halftoneOffsetY
+                        chromaticShaderVersion = layer.chromaticShaderVersion
                     })
 
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
@@ -885,6 +893,10 @@ object ProjectManager {
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
                         halftoneGradientAngle = layer.halftoneGradientAngle
+                        isHalftoneInnerContinuous = layer.isHalftoneInnerContinuous
+                        halftoneOffsetX = layer.halftoneOffsetX
+                        halftoneOffsetY = layer.halftoneOffsetY
+                        chromaticShaderVersion = layer.chromaticShaderVersion
                     })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"
@@ -1724,6 +1736,9 @@ object ProjectManager {
             model.isHalftoneSecondColor?.let { layer.isHalftoneSecondColor = it }
             model.halftoneSecondColor?.let { layer.halftoneSecondColor = it }
             model.halftoneGradientAngle?.let { layer.halftoneGradientAngle = it }
+            model.isHalftoneInnerContinuous?.let { layer.isHalftoneInnerContinuous = it }
+            model.halftoneOffsetX?.let { layer.halftoneOffsetX = it }
+            model.halftoneOffsetY?.let { layer.halftoneOffsetY = it }
             model.neonRadius?.let { layer.neonRadius = it }
             model.neonColor?.let { layer.neonColor = it }
             model.neonAlpha?.let { layer.neonAlpha = it }
@@ -1739,6 +1754,19 @@ object ProjectManager {
             model.chromaticShift?.let { layer.chromaticShift = it }
             model.chromaticAngle?.let { layer.chromaticAngle = it }
             model.chromaticBlur?.let { layer.chromaticBlur = it }
+            model.chromaticShaderVersion?.let { layer.chromaticShaderVersion = it }
+            if (layer.currentEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+                layer.currentEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+                if (model.chromaticShaderVersion == null) layer.chromaticShaderVersion = 2
+            }
+            if (layer.secondaryEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+                layer.secondaryEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+                if (model.chromaticShaderVersion == null) layer.chromaticShaderVersion = 2
+            }
+            if (layer.tertiaryEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+                layer.tertiaryEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+                if (model.chromaticShaderVersion == null) layer.chromaticShaderVersion = 2
+            }
             model.fieryColor?.let { layer.fieryColor = it }
             model.fieryIntensity?.let { layer.fieryIntensity = it }
             model.wavyIntensity?.let { layer.wavyIntensity = it }
@@ -1948,6 +1976,9 @@ object ProjectManager {
             model.isHalftoneSecondColor?.let { layer.isHalftoneSecondColor = it }
             model.halftoneSecondColor?.let { layer.halftoneSecondColor = it }
             model.halftoneGradientAngle?.let { layer.halftoneGradientAngle = it }
+            model.isHalftoneInnerContinuous?.let { layer.isHalftoneInnerContinuous = it }
+            model.halftoneOffsetX?.let { layer.halftoneOffsetX = it }
+            model.halftoneOffsetY?.let { layer.halftoneOffsetY = it }
             model.neonRadius?.let { layer.neonRadius = it }
             model.neonColor?.let { layer.neonColor = it }
             model.neonAlpha?.let { layer.neonAlpha = it }
@@ -1963,6 +1994,19 @@ object ProjectManager {
             model.chromaticShift?.let { layer.chromaticShift = it }
             model.chromaticAngle?.let { layer.chromaticAngle = it }
             model.chromaticBlur?.let { layer.chromaticBlur = it }
+            model.chromaticShaderVersion?.let { layer.chromaticShaderVersion = it }
+            if (layer.currentEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+                layer.currentEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+                if (model.chromaticShaderVersion == null) layer.chromaticShaderVersion = 2
+            }
+            if (layer.secondaryEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+                layer.secondaryEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+                if (model.chromaticShaderVersion == null) layer.chromaticShaderVersion = 2
+            }
+            if (layer.tertiaryEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+                layer.tertiaryEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+                if (model.chromaticShaderVersion == null) layer.chromaticShaderVersion = 2
+            }
             model.fieryColor?.let { layer.fieryColor = it }
             model.fieryIntensity?.let { layer.fieryIntensity = it }
             model.wavyIntensity?.let { layer.wavyIntensity = it }
@@ -3655,6 +3699,10 @@ object ProjectManager {
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
                         halftoneGradientAngle = layer.halftoneGradientAngle
+                        isHalftoneInnerContinuous = layer.isHalftoneInnerContinuous
+                        halftoneOffsetX = layer.halftoneOffsetX
+                        halftoneOffsetY = layer.halftoneOffsetY
+                        chromaticShaderVersion = layer.chromaticShaderVersion
                     })
                 } else if (layer is com.astral.typer.models.ShapeLayer) {
                     var texPath: String? = null
@@ -3814,6 +3862,10 @@ object ProjectManager {
                         isHalftoneSecondColor = layer.isHalftoneSecondColor
                         halftoneSecondColor = layer.halftoneSecondColor
                         halftoneGradientAngle = layer.halftoneGradientAngle
+                        isHalftoneInnerContinuous = layer.isHalftoneInnerContinuous
+                        halftoneOffsetX = layer.halftoneOffsetX
+                        halftoneOffsetY = layer.halftoneOffsetY
+                        chromaticShaderVersion = layer.chromaticShaderVersion
                     })
                 } else if (layer is ImageLayer) {
                     val imgName = "layer_$index.png"

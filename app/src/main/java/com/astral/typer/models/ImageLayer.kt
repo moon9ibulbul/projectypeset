@@ -191,6 +191,9 @@ class ImageLayer(
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
     override var halftoneGradientAngle: Int = 90
+    override var isHalftoneInnerContinuous: Boolean = true
+    override var halftoneOffsetX: Float = 0f
+    override var halftoneOffsetY: Float = 0f
     override var neonRadius: Float = 30f
     override var neonColor: Int = Color.CYAN
     override var neonAlpha: Float = 1.0f
@@ -207,6 +210,7 @@ class ImageLayer(
     override var chromaticColors: IntArray = intArrayOf(0xFF00FFFF.toInt(), 0xFFFFFF00.toInt(), 0xFFFF00FF.toInt())
     override var chromaticAngle: Float = 0f
     override var chromaticBlur: Float = 8f
+    override var chromaticShaderVersion: Int = 1
     override var fieryColor: Int = Color.rgb(255, 100, 0)
     override var fieryIntensity: Float = 0.5f
     override var wavyIntensity: Float = 0.5f
@@ -938,6 +942,8 @@ class ImageLayer(
         tailWavyIntensity *= 2f
         halftoneDotSize *= 2f
         halftoneRange *= 2f
+        halftoneOffsetX *= 2f
+        halftoneOffsetY *= 2f
         halftoneDensity /= 2f
         wavyIntensity *= 2f
         fieryIntensity *= 2f

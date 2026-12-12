@@ -126,6 +126,9 @@ interface StylableLayer {
     var isHalftoneSecondColor: Boolean
     var halftoneSecondColor: Int
     var halftoneGradientAngle: Int
+    var isHalftoneInnerContinuous: Boolean
+    var halftoneOffsetX: Float
+    var halftoneOffsetY: Float
     var neonRadius: Float
     var neonColor: Int
     var neonAlpha: Float
@@ -155,6 +158,7 @@ interface StylableLayer {
     var chromaticColors: IntArray
     var chromaticAngle: Float
     var chromaticBlur: Float
+    var chromaticShaderVersion: Int
     var fieryColor: Int
     var fieryIntensity: Float
     var wavyIntensity: Float

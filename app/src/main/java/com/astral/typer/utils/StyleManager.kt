@@ -434,6 +434,10 @@ object StyleManager {
         var isHalftoneSecondColor: Boolean? = null
         var halftoneSecondColor: Int? = null
         var halftoneGradientAngle: Int? = null
+        var isHalftoneInnerContinuous: Boolean? = null
+        var halftoneOffsetX: Float? = null
+        var halftoneOffsetY: Float? = null
+        var chromaticShaderVersion: Int? = null
 
         fun getStyleFolderIds(): List<String> {
             if (!folderIds.isNullOrEmpty()) {
@@ -639,6 +643,10 @@ object StyleManager {
             isHalftoneSecondColor = l.isHalftoneSecondColor
             halftoneSecondColor = l.halftoneSecondColor
             halftoneGradientAngle = l.halftoneGradientAngle
+            isHalftoneInnerContinuous = l.isHalftoneInnerContinuous
+            halftoneOffsetX = l.halftoneOffsetX
+            halftoneOffsetY = l.halftoneOffsetY
+            chromaticShaderVersion = l.chromaticShaderVersion
         }
     }
 
@@ -805,6 +813,19 @@ object StyleManager {
         l.neonQuality = m.neonQuality
         m.chromaticAngle?.let { l.chromaticAngle = it }
         m.chromaticBlur?.let { l.chromaticBlur = it }
+        m.chromaticShaderVersion?.let { l.chromaticShaderVersion = it }
+        if (l.currentEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+            l.currentEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+            if (m.chromaticShaderVersion == null) l.chromaticShaderVersion = 2
+        }
+        if (l.secondaryEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+            l.secondaryEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+            if (m.chromaticShaderVersion == null) l.chromaticShaderVersion = 2
+        }
+        if (l.tertiaryEffect == com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION_2) {
+            l.tertiaryEffect = com.astral.typer.models.TextEffectType.CHROMATIC_ABERRATION
+            if (m.chromaticShaderVersion == null) l.chromaticShaderVersion = 2
+        }
         m.multiGradientColors?.let { l.multiGradientColors = it.toIntArray() }
         m.multiGradientAngle?.let { l.multiGradientAngle = it }
         m.multiGradientPositions?.let { l.multiGradientPositions = it.toFloatArray() }
@@ -822,6 +843,9 @@ object StyleManager {
         m.isHalftoneSecondColor?.let { l.isHalftoneSecondColor = it }
         m.halftoneSecondColor?.let { l.halftoneSecondColor = it }
         m.halftoneGradientAngle?.let { l.halftoneGradientAngle = it }
+        m.isHalftoneInnerContinuous?.let { l.isHalftoneInnerContinuous = it }
+        m.halftoneOffsetX?.let { l.halftoneOffsetX = it }
+        m.halftoneOffsetY?.let { l.halftoneOffsetY = it }
 
         m.patternName?.let { l.patternName = it }
         m.patternColor?.let { l.patternColor = it }

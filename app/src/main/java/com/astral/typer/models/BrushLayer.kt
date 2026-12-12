@@ -541,6 +541,9 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
     override var halftoneGradientAngle: Int = 90
+    override var isHalftoneInnerContinuous: Boolean = true
+    override var halftoneOffsetX: Float = 0f
+    override var halftoneOffsetY: Float = 0f
     override var neonRadius: Float = 0f
     override var neonColor: Int = Color.TRANSPARENT
     override var neonAlpha: Float = 1.0f
@@ -557,6 +560,7 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
     override var chromaticColors: IntArray = intArrayOf()
     override var chromaticAngle: Float = 0f
     override var chromaticBlur: Float = 8f
+    override var chromaticShaderVersion: Int = 1
     override var fieryColor: Int = Color.TRANSPARENT
     override var fieryIntensity: Float = 0f
     override var wavyIntensity: Float = 0f
@@ -2643,6 +2647,8 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
         tailWavyIntensity *= 2f
         halftoneDotSize *= 2f
         halftoneRange *= 2f
+        halftoneOffsetX *= 2f
+        halftoneOffsetY *= 2f
         halftoneDensity /= 2f
         wavyIntensity *= 2f
         fieryIntensity *= 2f
