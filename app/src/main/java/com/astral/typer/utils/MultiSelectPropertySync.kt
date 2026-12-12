@@ -166,6 +166,10 @@ object MultiSelectPropertySync {
             m["isHalftoneSecondColor"] = layer.isHalftoneSecondColor
             m["halftoneSecondColor"] = layer.halftoneSecondColor
             m["halftoneGradientAngle"] = layer.halftoneGradientAngle
+            m["isHalftoneInnerContinuous"] = layer.isHalftoneInnerContinuous
+            m["halftoneOffsetX"] = layer.halftoneOffsetX
+            m["halftoneOffsetY"] = layer.halftoneOffsetY
+            m["chromaticShaderVersion"] = layer.chromaticShaderVersion
             m["motionBlurLength"] = layer.motionBlurLength
             m["motionBlurAngle"] = layer.motionBlurAngle
             m["motionBlurKernelSize"] = layer.motionBlurKernelSize
@@ -409,6 +413,10 @@ object MultiSelectPropertySync {
                     "isHalftoneSecondColor" -> target.isHalftoneSecondColor = v as Boolean
                     "halftoneSecondColor" -> target.halftoneSecondColor = v as Int
                     "halftoneGradientAngle" -> target.halftoneGradientAngle = v as Int
+                    "isHalftoneInnerContinuous" -> target.isHalftoneInnerContinuous = v as Boolean
+                    "halftoneOffsetX" -> target.halftoneOffsetX = v as Float
+                    "halftoneOffsetY" -> target.halftoneOffsetY = v as Float
+                    "chromaticShaderVersion" -> target.chromaticShaderVersion = v as Int
                     "motionBlurLength" -> target.motionBlurLength = v as Float
                     "motionBlurAngle" -> target.motionBlurAngle = v as Int
                     "motionBlurKernelSize" -> target.motionBlurKernelSize = v as Int

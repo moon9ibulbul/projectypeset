@@ -383,6 +383,9 @@ class TextLayer(
     override var isHalftoneSecondColor: Boolean = false
     override var halftoneSecondColor: Int = 0xFFFFB74D.toInt()
     override var halftoneGradientAngle: Int = 90
+    override var isHalftoneInnerContinuous: Boolean = true
+    override var halftoneOffsetX: Float = 0f
+    override var halftoneOffsetY: Float = 0f
 
     // Transient flags to separate deferred GPU post-effects and independent shadow/halftone passes
     @Transient private var deferPostEffectsToHardware: Boolean = false
@@ -412,6 +415,7 @@ class TextLayer(
     override var chromaticColors: IntArray = intArrayOf(0xFF00FFFF.toInt(), 0xFFFFFF00.toInt(), 0xFFFF00FF.toInt()) // Left, Right, Center (Magenta in middle)
     override var chromaticAngle: Float = 0f
     override var chromaticBlur: Float = 8f
+    override var chromaticShaderVersion: Int = 1
 
     // Fiery
     override var fieryColor: Int = Color.rgb(255, 100, 0)
@@ -620,6 +624,15 @@ class TextLayer(
     var erasedContentCache: Bitmap? = null
     @Transient
     var erasedContentHash: Int = -1
+
+    @Transient
+    private var clipMaskCleanCache: Bitmap? = null
+    @Transient
+    private var clipMaskCleanHash: Int = 0
+    @Transient
+    private var clipMaskErasedCache: Bitmap? = null
+    @Transient
+    private var clipMaskErasedHash: Int = -1
 
     @Transient
     var assembledWarpBmpCache: Bitmap? = null
@@ -877,6 +890,9 @@ class TextLayer(
         result = 31 * result + isHalftoneSecondColor.hashCode()
         result = 31 * result + halftoneSecondColor
         result = 31 * result + halftoneGradientAngle
+        result = 31 * result + isHalftoneInnerContinuous.hashCode()
+        result = 31 * result + halftoneOffsetX.hashCode()
+        result = 31 * result + halftoneOffsetY.hashCode()
         result = 31 * result + deferPostEffectsToHardware.hashCode()
         result = 31 * result + suppressShadowsInBase.hashCode()
         result = 31 * result + drawShadowsOnlyMode.hashCode()
@@ -893,6 +909,7 @@ class TextLayer(
         result = 31 * result + chromaticColors.contentHashCode()
         result = 31 * result + chromaticAngle.hashCode()
         result = 31 * result + chromaticBlur.hashCode()
+        result = 31 * result + chromaticShaderVersion
         result = 31 * result + multiGradientColors.contentHashCode()
         result = 31 * result + multiGradientAngle.hashCode()
         result = 31 * result + (multiGradientPositions?.contentHashCode() ?: 0)
@@ -1005,6 +1022,12 @@ class TextLayer(
         result = 31 * result + inkBleedRoughness.hashCode()
         result = 31 * result + inkBleedSeed
 
+        // Clipping mask & render-pass state (prevents reusing stroked/shadowed warp caches as clipping masks)
+        result = 31 * result + isDrawingClippingMask.hashCode()
+        result = 31 * result + isDrawingStrokePass.hashCode()
+        result = 31 * result + suppressShadowsInBase.hashCode()
+        result = 31 * result + drawShadowsOnlyMode.hashCode()
+
         return result
     }
 
@@ -1021,9 +1044,44 @@ class TextLayer(
         morphedBmpCache = null
         morphedBmpHash = 0
         erasedContentHash = -1 // force erased content to be rebuilt on the next draw
+        clipMaskErasedHash = -1
     }
 
     private fun getErasedContentBitmap(layout: StaticLayout, w: Float, ch: Float, pad: Float, qualityScale: Float, bmpW: Int, bmpH: Int, skipEffects: Boolean = false, viewScale: Float = 1.0f): Bitmap {
+        if (isDrawingClippingMask) {
+            // Dedicated clipping-mask cache slot so drawing the inner-text mask never reuses
+            // stroked/shadowed cleanContentCache and never evicts it on every frame.
+            val maskHash = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects = false, viewScale = viewScale)
+            val maskValid = clipMaskCleanCache != null && !clipMaskCleanCache!!.isRecycled &&
+                    clipMaskCleanCache!!.width == bmpW && clipMaskCleanCache!!.height == bmpH &&
+                    clipMaskCleanHash == maskHash
+            if (!maskValid) {
+                clipMaskCleanCache?.recycle()
+                val newMask = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                val c = Canvas(newMask)
+                c.scale(qualityScale, qualityScale)
+                c.translate(pad, pad)
+                drawCleanContent(c, layout, w, ch, skipEffects = false, viewScale = viewScale)
+                clipMaskCleanCache = newMask
+                clipMaskCleanHash = maskHash
+                clipMaskErasedHash = -1
+            }
+            if (clipMaskErasedCache == null || clipMaskErasedCache!!.isRecycled ||
+                clipMaskErasedCache!!.width != bmpW || clipMaskErasedCache!!.height != bmpH) {
+                clipMaskErasedCache?.recycle()
+                clipMaskErasedCache = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                clipMaskErasedHash = -1
+            }
+            if (clipMaskErasedHash != eraseDragRevision) {
+                val erasedBmp = clipMaskErasedCache!!
+                val c = Canvas(erasedBmp)
+                c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                c.drawBitmap(clipMaskCleanCache!!, 0f, 0f, null)
+                clipMaskErasedHash = eraseDragRevision
+            }
+            return clipMaskErasedCache!!
+        }
+
         // Dual-slot cache for skipEffects:
         // Slot A (cleanContentCache) = full effects; Slot B (fastCleanContentCache) = fast-pan.
         val fullHash = calculateCleanContentHash(w, ch, pad, qualityScale, skipEffects = false, viewScale = viewScale)
@@ -1141,6 +1199,12 @@ class TextLayer(
         fastEffectBitmapHash = 0
         erasedContentCache?.recycle()
         erasedContentCache = null
+        clipMaskCleanCache?.recycle()
+        clipMaskCleanCache = null
+        clipMaskCleanHash = 0
+        clipMaskErasedCache?.recycle()
+        clipMaskErasedCache = null
+        clipMaskErasedHash = -1
         assembledWarpBmpCache?.recycle()
         assembledWarpBmpCache = null
         assembledWarpBmpHash = 0
@@ -1572,6 +1636,9 @@ class TextLayer(
         newLayer.isHalftoneSecondColor = this.isHalftoneSecondColor
         newLayer.halftoneSecondColor = this.halftoneSecondColor
         newLayer.halftoneGradientAngle = this.halftoneGradientAngle
+        newLayer.isHalftoneInnerContinuous = this.isHalftoneInnerContinuous
+        newLayer.halftoneOffsetX = this.halftoneOffsetX
+        newLayer.halftoneOffsetY = this.halftoneOffsetY
         newLayer.neonRadius = this.neonRadius
         newLayer.neonColor = this.neonColor
         newLayer.neonAlpha = this.neonAlpha
@@ -1588,6 +1655,7 @@ class TextLayer(
         newLayer.chromaticColors = this.chromaticColors.clone()
         newLayer.chromaticAngle = this.chromaticAngle
         newLayer.chromaticBlur = this.chromaticBlur
+        newLayer.chromaticShaderVersion = this.chromaticShaderVersion
         newLayer.effectSeed = this.effectSeed
         newLayer.glitchSeed = this.glitchSeed
         newLayer.decaySeed = this.decaySeed
@@ -1876,7 +1944,10 @@ class TextLayer(
                 }
                 TextEffectType.LONG_SHADOW -> effectExpansion = Math.max(effectExpansion, longShadowLength)
                 TextEffectType.RADIAL_BLUR -> effectExpansion = Math.max(effectExpansion, 50f + radialBlurMotionStrength * 0.5f)
-                TextEffectType.CHROMATIC_ABERRATION -> effectExpansion = Math.max(effectExpansion, chromaticShift)
+                TextEffectType.CHROMATIC_ABERRATION -> {
+                    val cPad = if (chromaticShaderVersion == 2) chromaticShift + chromaticBlur * 2f else chromaticShift
+                    effectExpansion = Math.max(effectExpansion, cPad)
+                }
                 TextEffectType.CHROMATIC_ABERRATION_2 -> effectExpansion = Math.max(effectExpansion, chromaticShift + chromaticBlur * 2f)
                 TextEffectType.GLITCH -> effectExpansion = Math.max(effectExpansion, 100f * glitchIntensity)
                 TextEffectType.GLITCH2 -> effectExpansion = Math.max(effectExpansion, glitchDistance)
@@ -2439,6 +2510,7 @@ class TextLayer(
             it == TextEffectType.BEVEL_EMBOSS ||
             it == TextEffectType.BLOCK_EXTRUDE_3D ||
             it == TextEffectType.INK_BLEED ||
+            (it == TextEffectType.CHROMATIC_ABERRATION && chromaticShaderVersion == 2) ||
             it == TextEffectType.CHROMATIC_ABERRATION_2
         }
         val useHardwareTransformEffects = hasTransform && hasHardwareShaderEffect && canvas.isHardwareAccelerated
@@ -3969,7 +4041,7 @@ class TextLayer(
             val hasStrokes = !isDrawingClippingMask && strokeWidthToUse > 0f && !isRoughStroke && !isFreshBmp && isDrawingStrokePass
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
 
-            if (drawShadowsOnlyMode) {
+            if (drawShadowsOnlyMode || isDrawingClippingMask) {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     canvas.drawBitmapMesh(finalBmp, meshW, meshH, paddedVerts, 0, null, 0, paint)
                 } else {
@@ -5256,6 +5328,19 @@ class TextLayer(
                     )
                 }
                 TextEffectType.CHROMATIC_ABERRATION -> {
+                    if (chromaticShaderVersion == 2) {
+                        com.astral.typer.utils.NewEffectsHelper.applyChromatic2(
+                            this,
+                            targetCanvas,
+                            nodeW,
+                            nodeH,
+                            recordTranslateX,
+                            recordTranslateY,
+                            drawTranslateX,
+                            drawTranslateY,
+                            drawInner
+                        )
+                    } else {
                     var useRenderEffect = false
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && targetCanvas.isHardwareAccelerated) {
                         try {
@@ -5401,6 +5486,7 @@ class TextLayer(
                         } else {
                             drawInner(targetCanvas)
                         }
+                    }
                     }
                 }
                 TextEffectType.PIXELATION -> {
@@ -7488,6 +7574,8 @@ class TextLayer(
         inkBleedIntensity *= 2f
         halftoneDotSize *= 2f
         halftoneRange *= 2f
+        halftoneOffsetX *= 2f
+        halftoneOffsetY *= 2f
         halftoneDensity /= 2f
         wavyIntensity *= 2f
         fieryIntensity *= 2f
