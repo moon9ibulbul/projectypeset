@@ -32,11 +32,17 @@ class FolderStackThumbnailView @JvmOverloads constructor(
     private val cornerRadius = 8f * density
 
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val outerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+        color = Color.argb(150, 0, 0, 0)
+    }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-        color = Color.argb(95, 255, 255, 255)
+        strokeWidth = 1.0f * density
+        color = Color.argb(225, 255, 255, 255)
     }
+    private val innerBorderRect = RectF()
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.argb(65, 0, 0, 0)
@@ -228,8 +234,16 @@ class FolderStackThumbnailView @JvmOverloads constructor(
             canvas.drawBitmap(bmp, srcRect, cardRect, cardPaint)
             canvas.restore()
 
-            // Crisp rim border to separate stacked cards
-            canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, borderPaint)
+            // Crisp dual-contrast thin border so each stacked card clearly separates on light and dark themes
+            canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, outerBorderPaint)
+            val inset = 0.8f * density
+            innerBorderRect.set(
+                cardRect.left + inset,
+                cardRect.top + inset,
+                cardRect.right - inset,
+                cardRect.bottom - inset
+            )
+            canvas.drawRoundRect(innerBorderRect, (cornerRadius - inset).coerceAtLeast(0f), (cornerRadius - inset).coerceAtLeast(0f), borderPaint)
             canvas.restore()
         }
 

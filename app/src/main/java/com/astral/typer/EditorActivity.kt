@@ -597,6 +597,10 @@ class EditorActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::binding.isInitialized) {
+            binding.tvSaveStatusBadge.removeCallbacks(saveStatusHideRunnable)
+            binding.tvSaveStatusBadge.animate().cancel()
+        }
         super.onDestroy()
         inpaintManager.close()
         com.astral.typer.utils.UndoManager.clearMemory()
@@ -6247,6 +6251,7 @@ class EditorActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main) {
                         if (exported) {
                             Toast.makeText(this@EditorActivity, "File Exported!", Toast.LENGTH_SHORT).show()
+                            showSaveStatusBadge("Project Exported")
                             binding.saveSidebar.root.visibility = View.GONE
                         } else {
                             Toast.makeText(this@EditorActivity, "Failed to create file", Toast.LENGTH_SHORT).show()
@@ -6264,6 +6269,45 @@ class EditorActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private val saveStatusHideRunnable = Runnable {
+        if (!::binding.isInitialized) return@Runnable
+        binding.tvSaveStatusBadge.animate()
+            .alpha(0f)
+            .setDuration(300L)
+            .withEndAction {
+                binding.tvSaveStatusBadge.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun showSaveStatusBadge(message: String) {
+        if (!::binding.isInitialized) return
+        val badge = binding.tvSaveStatusBadge
+        badge.removeCallbacks(saveStatusHideRunnable)
+        badge.animate().cancel()
+
+        val bgThemeColor = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appBackgroundColor)
+        val isLightTheme = androidx.core.graphics.ColorUtils.calculateLuminance(bgThemeColor) > 0.5
+        val pillFillColor = if (isLightTheme) Color.parseColor("#EE1B5E20") else Color.parseColor("#E62E7D32")
+        val pillStrokeColor = if (isLightTheme) Color.parseColor("#FF43A047") else Color.parseColor("#FF81C784")
+
+        badge.text = message
+        badge.setTextColor(Color.WHITE)
+        badge.background = GradientDrawable().apply {
+            setColor(pillFillColor)
+            setStroke(dpToPx(1), pillStrokeColor)
+            cornerRadius = dpToPx(8).toFloat()
+        }
+        badge.alpha = 0f
+        badge.visibility = View.VISIBLE
+        badge.animate()
+            .alpha(1f)
+            .setDuration(200L)
+            .start()
+
+        badge.postDelayed(saveStatusHideRunnable, 15_000L)
     }
 
     private fun performProjectSave(name: String) {
@@ -6326,6 +6370,7 @@ class EditorActivity : AppCompatActivity() {
                     canvasView.isBackgroundModified = false
                     currentProjectName = name
                     Toast.makeText(this@EditorActivity, "Project Saved", Toast.LENGTH_SHORT).show()
+                    showSaveStatusBadge("Project Saved")
                     binding.saveSidebar.root.visibility = View.GONE
                 } else {
                     Toast.makeText(this@EditorActivity, "Save Failed", Toast.LENGTH_SHORT).show()

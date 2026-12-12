@@ -196,24 +196,60 @@ class RecentActivity : AppCompatActivity() {
         val moving = isMoveModeActive()
         val isFolder = currentFolder != null
 
-        menu.findItem(R.id.action_add)?.isVisible = !moving
+        val addItem = menu.findItem(R.id.action_add)
+        addItem?.isVisible = !moving
+        getThemedDrawable(android.R.drawable.ic_menu_add, 20)?.let { addItem?.icon = it }
+
         val renameItem = menu.findItem(R.id.action_rename)
         renameItem?.isVisible = !moving && isFolder
-        getThemedDrawable(R.drawable.ic_square_pen)?.let { renameItem?.icon = it }
-        menu.findItem(R.id.action_export_pdf)?.isVisible = !moving && isFolder
+        getThemedDrawable(R.drawable.ic_square_pen, 20)?.let { renameItem?.icon = it }
+
+        val exportPdfItem = menu.findItem(R.id.action_export_pdf)
+        exportPdfItem?.isVisible = !moving && isFolder
+        getThemedDrawable(android.R.drawable.ic_menu_save, 20)?.let { exportPdfItem?.icon = it }
+
         val multiExportItem = menu.findItem(R.id.action_multi_export)
         multiExportItem?.isVisible = !moving && isFolder
-        getThemedDrawable(R.drawable.ic_multi_export)?.let { multiExportItem?.icon = it }
-        menu.findItem(R.id.action_auto_inpaint)?.isVisible = !moving && isFolder
+        getThemedDrawable(R.drawable.ic_multi_export, 20)?.let { multiExportItem?.icon = it }
+
+        val autoInpaintItem = menu.findItem(R.id.action_auto_inpaint)
+        autoInpaintItem?.isVisible = !moving && isFolder
+        getThemedDrawable(R.drawable.ic_magic_wand, 20)?.let { autoInpaintItem?.icon = it }
 
         val pasteItem = menu.findItem(R.id.action_paste)
         pasteItem?.isVisible = moving
-        getThemedDrawable(R.drawable.ic_content_paste)?.let { pasteItem?.icon = it }
+        getThemedDrawable(R.drawable.ic_content_paste, 20)?.let { pasteItem?.icon = it }
 
         val cancelMoveItem = menu.findItem(R.id.action_cancel_move)
         cancelMoveItem?.isVisible = moving
-        getThemedDrawable(R.drawable.ic_close)?.let { cancelMoveItem?.icon = it }
+        getThemedDrawable(R.drawable.ic_close, 20)?.let { cancelMoveItem?.icon = it }
+
+        compactToolbarMenu()
         return true
+    }
+
+    private fun compactToolbarMenu() {
+        val toolbar = findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar) ?: return
+        val density = resources.displayMetrics.density
+        val compactItemWidth = (36 * density).toInt()
+        val compactPadH = (4 * density).toInt()
+        toolbar.post {
+            for (i in 0 until toolbar.childCount) {
+                val menuView = toolbar.getChildAt(i) as? androidx.appcompat.widget.ActionMenuView ?: continue
+                for (j in 0 until menuView.childCount) {
+                    val child = menuView.getChildAt(j)
+                    child.minimumWidth = compactItemWidth
+                    if (child is TextView) {
+                        child.minWidth = compactItemWidth
+                    }
+                    child.setPadding(compactPadH, child.paddingTop, compactPadH, child.paddingBottom)
+                    child.layoutParams?.let { lp ->
+                        lp.width = compactItemWidth
+                        child.layoutParams = lp
+                    }
+                }
+            }
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
