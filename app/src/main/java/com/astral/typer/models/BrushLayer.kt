@@ -1123,22 +1123,15 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
             // 3. Strokes
             if (hasStrokes) {
                 val holeLayerId = canvas.saveLayer(bounds, layerPaint)
-
-                val cmFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(floatArrayOf(
-                    1f, 0f, 0f, 0f, 0f,
-                    0f, 1f, 0f, 0f, 0f,
-                    0f, 0f, 1f, 0f, 0f,
-                    0f, 0f, 0f, 18f, -45f
-                )))
+                val strokeSource = if (baseAlpha != null && !baseAlpha.isRecycled) baseAlpha else contentBmp
 
                 // 3rd stroke
                 if (tripleStrokeWidth > 0f && doubleStrokeWidth > 0f) {
                     val strokeRadius = (strokeWidth + doubleStrokeWidth * 2f + tripleStrokeWidth * 2f) * scale
-                    val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        maskFilter = BlurMaskFilter(strokeRadius, BlurMaskFilter.Blur.NORMAL)
-                    }
                     val offset = IntArray(2)
-                    val alphaBmp = if (baseAlpha != null && !baseAlpha.isRecycled) baseAlpha.extractAlpha(blurPaint, offset) else contentBmp.extractAlpha(blurPaint, offset)
+                    val alphaBmp = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                        strokeSource, strokeRadius, offset, scale = 18f, offset = -45f
+                    )
                     if (alphaBmp != null && !alphaBmp.isRecycled) {
                         val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             isFilterBitmap = true
@@ -1154,7 +1147,6 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
                             } else {
                                 color = tripleStrokeColor
                             }
-                            colorFilter = cmFilter
                         }
                         canvas.save()
                         canvas.translate(dx + cropLeft + offset[0] / scale, dy + cropTop + offset[1] / scale)
@@ -1168,11 +1160,10 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
                 // 2nd stroke
                 if (doubleStrokeWidth > 0f) {
                     val strokeRadius = (strokeWidth + doubleStrokeWidth * 2f) * scale
-                    val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        maskFilter = BlurMaskFilter(strokeRadius, BlurMaskFilter.Blur.NORMAL)
-                    }
                     val offset = IntArray(2)
-                    val alphaBmp = if (baseAlpha != null && !baseAlpha.isRecycled) baseAlpha.extractAlpha(blurPaint, offset) else contentBmp.extractAlpha(blurPaint, offset)
+                    val alphaBmp = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                        strokeSource, strokeRadius, offset, scale = 18f, offset = -45f
+                    )
                     if (alphaBmp != null && !alphaBmp.isRecycled) {
                         val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             isFilterBitmap = true
@@ -1188,7 +1179,6 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
                             } else {
                                 color = doubleStrokeColor
                             }
-                            colorFilter = cmFilter
                         }
                         canvas.save()
                         canvas.translate(dx + cropLeft + offset[0] / scale, dy + cropTop + offset[1] / scale)
@@ -1202,11 +1192,10 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
                 // 1st stroke
                 if (strokeWidth > 0f) {
                     val strokeRadius = strokeWidth * scale
-                    val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        maskFilter = BlurMaskFilter(strokeRadius, BlurMaskFilter.Blur.NORMAL)
-                    }
                     val offset = IntArray(2)
-                    val alphaBmp = if (baseAlpha != null && !baseAlpha.isRecycled) baseAlpha.extractAlpha(blurPaint, offset) else contentBmp.extractAlpha(blurPaint, offset)
+                    val alphaBmp = com.astral.typer.utils.StrokeMaskHelper.extractThresholdedBlurAlpha(
+                        strokeSource, strokeRadius, offset, scale = 18f, offset = -45f
+                    )
                     if (alphaBmp != null && !alphaBmp.isRecycled) {
                         val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             isFilterBitmap = true
@@ -1222,7 +1211,6 @@ class BrushLayer(var canvasWidth: Int, var canvasHeight: Int) : Layer(), Stylabl
                             } else {
                                 color = strokeColor
                             }
-                            colorFilter = cmFilter
                         }
                         canvas.save()
                         canvas.translate(dx + cropLeft + offset[0] / scale, dy + cropTop + offset[1] / scale)
