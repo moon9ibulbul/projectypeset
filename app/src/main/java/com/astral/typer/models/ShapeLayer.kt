@@ -2847,6 +2847,7 @@ class ShapeLayer(
             val isLayerStrokePass = (fill == null && stroke != null)
             if (isLayerStrokePass) {
                 // Layer stroke pass (1st, 2nd, 3rd layer strokes): draw stroke outlines only
+                manipulated = manipulated.replace(Regex("<image\\b[^>]*?/>"), "")
                 val strokeHex = String.format("#%06X", 0xFFFFFF and (stroke ?: Color.WHITE))
                 val sw = strokeW
                 val tags = listOf("<path", "<circle", "<ellipse", "<rect", "<polygon")
@@ -2878,6 +2879,7 @@ class ShapeLayer(
                 }
             } else if (isSilhouetteOrShadow) {
                 // Shadow, motion shadow, long shadow, or neon silhouette pass
+                manipulated = manipulated.replace(Regex("<image\\b[^>]*?/>"), "")
                 val includeEmbeddedStrokes = if (isDrawingShadowPass) isDropShadowIncludeStroke else true
                 val tags = listOf("<path", "<circle", "<ellipse", "<rect", "<polygon")
                 for (tag in tags) {
@@ -2949,6 +2951,7 @@ class ShapeLayer(
                 }
             } else {
                 // Layer stroke pass (1st, 2nd, 3rd layer strokes): draw stroke outlines only
+                manipulated = manipulated.replace(Regex("<image\\b[^>]*?/>"), "")
                 val strokeHex = String.format("#%06X", 0xFFFFFF and (stroke ?: Color.WHITE))
                 val sw = strokeW
                 val tags = listOf("<path", "<circle", "<ellipse", "<rect", "<polygon")

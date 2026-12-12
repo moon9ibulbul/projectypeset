@@ -72,6 +72,10 @@ class EditorActivity : AppCompatActivity() {
     private var activeEditText: EditText? = null
     private val MENU_HEIGHT_DP = 180
     private var currentMenuType: String? = null
+        set(value) {
+            field = value
+            updateBottomMenuHighlight()
+        }
     private var currentThemeName: String = ""
 
     private var currentProjectName: String? = null
@@ -7119,6 +7123,7 @@ class EditorActivity : AppCompatActivity() {
         val tvSelectedCount = popupView.findViewById<TextView>(R.id.tvMultiSelectedCount)
         val btnMultiSelectAll = popupView.findViewById<android.widget.ImageView>(R.id.btnMultiSelectAll)
         val btnMultiUnselectAll = popupView.findViewById<android.widget.ImageView>(R.id.btnMultiUnselectAll)
+        val btnMultiDeleteSelected = popupView.findViewById<android.widget.ImageView>(R.id.btnMultiDeleteSelected)
 
         var isMultiSelectMode = canvasView.isMultiSelectActive()
 
@@ -7128,6 +7133,7 @@ class EditorActivity : AppCompatActivity() {
                 isMultiSelectMode = true
                 multiActionBar.visibility = View.VISIBLE
                 tvSelectedCount.text = "$selectedCount selected"
+                btnMultiDeleteSelected.alpha = if (selectedCount > 0) 1f else 0.4f
                 btnToggleMulti.setBackgroundColor(Color.parseColor("#4400BCD4"))
             } else {
                 multiActionBar.visibility = View.GONE
@@ -7251,6 +7257,23 @@ class EditorActivity : AppCompatActivity() {
             canvasView.unselectAllLayers()
             adapter.refresh()
             refreshMultiSelectUi()
+        }
+
+        btnMultiDeleteSelected.setOnClickListener {
+            val selected = canvasView.getSelectedLayers()
+            if (selected.isEmpty()) return@setOnClickListener
+            val count = selected.size
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Delete Selected")
+                .setMessage("Are you sure you want to delete $count selected ${if (count == 1) "layer" else "layers"}?")
+                .setPositiveButton("Delete") { _, _ ->
+                    canvasView.deleteSelectedLayers()
+                    isMultiSelectMode = false
+                    refreshRows()
+                    refreshMultiSelectUi()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
 
         // Drag preview: the rows stay in place while dragging and an animated line marks the
@@ -8088,6 +8111,60 @@ class EditorActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     0f
                 )
+            }
+        }
+        updateBottomMenuHighlight()
+    }
+
+    private fun updateBottomMenuHighlight() {
+        if (!::binding.isInitialized) return
+        val iconTintDefault = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appIconTint)
+        val textColorDefault = com.astral.typer.utils.ThemeUtils.getColorFromAttr(this, R.attr.appTextColorPrimary)
+        val activeColor = Color.parseColor("#00BCD4")
+
+        val menuButtons = listOf(
+            "QUICK_EDIT" to binding.btnPropQuickEdit,
+            "STYLE" to binding.btnPropStyle,
+            "FONT" to binding.btnPropFont,
+            "FORMAT" to binding.btnPropFormat,
+            "COLOR" to binding.btnPropColor,
+            "SPACING" to binding.btnPropSpacing,
+            "STROKE" to binding.btnPropStroke,
+            "SHADOW" to binding.btnPropShadow,
+            "GRADATION" to binding.btnPropGradation,
+            "EFFECT" to binding.btnPropEffect,
+            "TEXTURE" to binding.btnPropTexture,
+            "OPACITY" to binding.btnPropOpacity,
+            "ERASE" to binding.btnPropErase,
+            "PERSPECTIVE" to binding.btnPropPerspective,
+            "WARP" to binding.btnPropWarp,
+            "PUPPET_WARP" to binding.btnPropPuppetWarp,
+            "BRUSH" to binding.btnPropBrush
+        )
+
+        val selectableTypedValue = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, selectableTypedValue, true)
+
+        for ((key, container) in menuButtons) {
+            val isActive = currentMenuType == key
+            if (isActive) {
+                container.background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#3300BCD4"))
+                    setStroke(dpToPx(1), Color.parseColor("#8800BCD4"))
+                    cornerRadius = dpToPx(8).toFloat()
+                }
+            } else {
+                container.setBackgroundResource(selectableTypedValue.resourceId)
+            }
+            for (i in 0 until container.childCount) {
+                when (val child = container.getChildAt(i)) {
+                    is android.widget.ImageView -> {
+                        child.setColorFilter(if (isActive) activeColor else iconTintDefault, android.graphics.PorterDuff.Mode.SRC_IN)
+                    }
+                    is TextView -> {
+                        child.setTextColor(if (isActive) activeColor else textColorDefault)
+                    }
+                }
             }
         }
     }
@@ -9793,14 +9870,14 @@ class EditorActivity : AppCompatActivity() {
             val btnEyedropperText = android.widget.ImageView(this).apply {
                 setImageResource(R.drawable.ic_menu_eyedropper)
                 setColorFilter(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appIconTint))
-                setPadding(dpToPx(24), dpToPx(16), dpToPx(24), dpToPx(16))
+                setPadding(24, 16, 24, 16)
                 background = GradientDrawable().apply {
                     setColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBgColor))
                     setStroke(dpToPx(1), com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBorderColor))
                     cornerRadius = dpToPx(8).toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 0, dpToPx(16), 0)
+                    setMargins(0, 0, 16, 0)
                 }
                 setOnClickListener {
                     canvasView.setEyedropperMode(true)
@@ -9889,14 +9966,14 @@ class EditorActivity : AppCompatActivity() {
             val btnEyedropperHighlight = android.widget.ImageView(this).apply {
                 setImageResource(R.drawable.ic_menu_eyedropper)
                 setColorFilter(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appIconTint))
-                setPadding(dpToPx(24), dpToPx(16), dpToPx(24), dpToPx(16))
+                setPadding(24, 16, 24, 16)
                 background = GradientDrawable().apply {
                     setColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBgColor))
                     setStroke(dpToPx(1), com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBorderColor))
                     cornerRadius = dpToPx(8).toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 0, dpToPx(16), 0)
+                    setMargins(0, 0, 16, 0)
                 }
                 setOnClickListener {
                     canvasView.setEyedropperMode(true)
@@ -10085,14 +10162,14 @@ class EditorActivity : AppCompatActivity() {
             val btnEyedropper = android.widget.ImageView(this).apply {
                 setImageResource(R.drawable.ic_menu_eyedropper)
                 setColorFilter(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appIconTint))
-                setPadding(dpToPx(24), dpToPx(16), dpToPx(24), dpToPx(16))
+                setPadding(24, 16, 24, 16)
                 background = GradientDrawable().apply {
                     setColor(com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBgColor))
                     setStroke(dpToPx(1), com.astral.typer.utils.ThemeUtils.getColorFromAttr(this@EditorActivity, com.astral.typer.R.attr.appButtonBorderColor))
                     cornerRadius = dpToPx(8).toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 0, dpToPx(16), 0)
+                    setMargins(0, 0, 16, 0)
                 }
                 setOnClickListener {
                     canvasView.setEyedropperMode(true)
@@ -14340,13 +14417,108 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun convertTextToSmartShape(textLayer: TextLayer) {
-        val svgString = textLayer.generateSvgPathString()
-        if (svgString.isEmpty()) {
+        val baseSvgString = textLayer.generateSvgPathString()
+        if (baseSvgString.isEmpty()) {
             Toast.makeText(this, "Gagal mengkonversi TextLayer ke Smart Shape!", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val shapeLayer = ShapeLayer(svgString, textLayer.color).apply {
+        val layers = canvasView.getLayers()
+        val index = layers.indexOf(textLayer)
+        if (index < 0) return
+
+        // Collect all clipped layers attached directly above this TextLayer
+        val clippedLayers = mutableListOf<Layer>()
+        var scan = index + 1
+        while (scan < layers.size && layers[scan].isClipped) {
+            clippedLayers.add(layers[scan])
+            scan++
+        }
+
+        var finalSvgString = baseSvgString
+        val visibleClipped = clippedLayers.filter { it.isVisible }
+        if (visibleClipped.isNotEmpty()) {
+            val w = textLayer.getWidth()
+            val h = textLayer.getContentHeight()
+            val pad = textLayer.calculatePadding()
+            val svgW = (w + pad * 2f).coerceAtLeast(1f)
+            val svgH = (h + pad * 2f).coerceAtLeast(1f)
+
+            val maxDim = 2048f
+            val scaleToBmp = minOf(1f, maxDim / maxOf(svgW, svgH)).coerceAtLeast(0.1f)
+            val bmpW = (svgW * scaleToBmp).toInt().coerceAtLeast(1)
+            val bmpH = (svgH * scaleToBmp).toInt().coerceAtLeast(1)
+
+            val clippedBitmap = android.graphics.Bitmap.createBitmap(bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                val bmpCanvas = android.graphics.Canvas(clippedBitmap)
+                bmpCanvas.scale(scaleToBmp, scaleToBmp)
+                bmpCanvas.translate(svgW / 2f, svgH / 2f)
+
+                // Map canvas-space clipped layers into TextLayer's local SVG viewBox space
+                val invSx = if (kotlin.math.abs(textLayer.scaleX) > 1e-4f) 1f / textLayer.scaleX else 1f
+                val invSy = if (kotlin.math.abs(textLayer.scaleY) > 1e-4f) 1f / textLayer.scaleY else 1f
+                bmpCanvas.scale(invSx, invSy)
+                bmpCanvas.rotate(-textLayer.rotation)
+                bmpCanvas.translate(-textLayer.x, -textLayer.y)
+
+                val hasNonNormalBlend = visibleClipped.any { it.blendMode != "NORMAL" }
+                val saveCount = bmpCanvas.saveLayer(null, null)
+                val prevMaskFlag = textLayer.isDrawingClippingMask
+                try {
+                    if (hasNonNormalBlend) {
+                        textLayer.isDrawingClippingMask = false
+                        textLayer.draw(bmpCanvas, false, 1.0f)
+                    } else {
+                        textLayer.isDrawingClippingMask = true
+                        textLayer.draw(bmpCanvas, false, 1.0f)
+                    }
+                } finally {
+                    textLayer.isDrawingClippingMask = prevMaskFlag
+                }
+
+                val clipPaint = android.graphics.Paint().apply {
+                    xfermode = android.graphics.PorterDuffXfermode(
+                        if (hasNonNormalBlend) android.graphics.PorterDuff.Mode.SRC_ATOP
+                        else android.graphics.PorterDuff.Mode.SRC_IN
+                    )
+                }
+                bmpCanvas.saveLayer(null, clipPaint)
+                for (clipped in visibleClipped) {
+                    clipped.draw(bmpCanvas, false, 1.0f)
+                }
+                bmpCanvas.restore()
+                bmpCanvas.restoreToCount(saveCount)
+
+                val baos = java.io.ByteArrayOutputStream()
+                clippedBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, baos)
+                val base64Png = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+
+                val svgWithXlink = if (finalSvgString.contains("xmlns:xlink=")) {
+                    finalSvgString
+                } else {
+                    finalSvgString.replaceFirst(
+                        "<svg ",
+                        "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+                    )
+                }
+                val imgTag = String.format(
+                    java.util.Locale.US,
+                    "  <image x=\"0\" y=\"0\" width=\"%.2f\" height=\"%.2f\" preserveAspectRatio=\"none\" xlink:href=\"data:image/png;base64,%s\" />\n",
+                    svgW, svgH, base64Png
+                )
+                val closeIdx = svgWithXlink.lastIndexOf("</svg>")
+                if (closeIdx >= 0) {
+                    finalSvgString = svgWithXlink.substring(0, closeIdx) + imgTag + svgWithXlink.substring(closeIdx)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                if (!clippedBitmap.isRecycled) clippedBitmap.recycle()
+            }
+        }
+
+        val shapeLayer = ShapeLayer(finalSvgString, textLayer.color).apply {
             isSmartShape = true
             customWidth = textLayer.getWidth()
             customHeight = textLayer.getContentHeight()
@@ -14399,17 +14571,21 @@ class EditorActivity : AppCompatActivity() {
             }
         }
 
-        val layers = canvasView.getLayers()
-        val index = layers.indexOf(textLayer)
-        if (index >= 0) {
-            com.astral.typer.utils.UndoManager.saveState(layers)
-            layers[index] = shapeLayer
-            canvasView.selectLayer(shapeLayer)
-            canvasView.invalidate()
-            showPropertiesMenu()
-            binding.saveSidebar.root.visibility = View.GONE
-            Toast.makeText(this, "Converted to Smart Shape", Toast.LENGTH_SHORT).show()
+        com.astral.typer.utils.UndoManager.saveState(layers)
+        layers[index] = shapeLayer
+        if (clippedLayers.isNotEmpty()) {
+            layers.removeAll(clippedLayers.toSet())
         }
+        canvasView.selectLayer(shapeLayer)
+        canvasView.invalidate()
+        showPropertiesMenu()
+        binding.saveSidebar.root.visibility = View.GONE
+        val toastMsg = if (clippedLayers.isNotEmpty()) {
+            "Converted to Smart Shape (merged ${clippedLayers.size} clipped ${if (clippedLayers.size == 1) "layer" else "layers"})"
+        } else {
+            "Converted to Smart Shape"
+        }
+        Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
     }
 
     private fun addWatermarkLayer(isAuto: Boolean) {

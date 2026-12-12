@@ -80,6 +80,17 @@
             android:background="#33888888"
             android:contentDescription="Unselect all layers"
             app:tint="?attr/appIconTint"/>
+
+        <ImageView
+            android:id="@+id/btnMultiDeleteSelected"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="4dp"
+            android:padding="4dp"
+            android:src="@drawable/ic_trash"
+            android:background="#33888888"
+            android:contentDescription="Delete selected layers"
+            app:tint="?attr/appIconTint"/>
     </LinearLayout>
 
     <View

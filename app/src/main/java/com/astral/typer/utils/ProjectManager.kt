@@ -1290,6 +1290,23 @@ object ProjectManager {
         return result
     }
 
+    fun loadFolderThumbnails(context: Context, folder: File, maxCount: Int = 4): Pair<List<Bitmap>, Int> {
+        val allProjects = getRecentProjects(context, folder).filter { f ->
+            f.extension == "atd" || (f.isDirectory && isProjectDirectory(context, f))
+        }
+        val totalCount = allProjects.size
+        if (allProjects.isEmpty()) return Pair(emptyList(), 0)
+        val bitmaps = mutableListOf<Bitmap>()
+        for (project in allProjects) {
+            if (bitmaps.size >= maxCount) break
+            val bmp = loadThumbnail(context, project)
+            if (bmp != null && !bmp.isRecycled) {
+                bitmaps.add(bmp)
+            }
+        }
+        return Pair(bitmaps, totalCount)
+    }
+
     fun loadThumbnail(context: Context, file: File): Bitmap? {
         val cacheKey = thumbnailCacheKey(file, "thumb")
         thumbnailLruCache.get(cacheKey)?.let { cached ->
@@ -2448,6 +2465,62 @@ object ProjectManager {
         return file.renameTo(target)
     }
 
+    fun moveProjects(context: Context, files: List<File>, targetFolder: File?): Int {
+        val destDir = targetFolder
+            ?: (context.getExternalFilesDir("Projects") ?: File(context.filesDir, "Projects"))
+        if (!destDir.exists()) {
+            destDir.mkdirs()
+        }
+        val destCanonical = try { destDir.canonicalPath } catch (_: Exception) { destDir.absolutePath }
+        var movedCount = 0
+
+        for (source in files) {
+            if (!source.exists()) continue
+            val srcCanonical = try { source.canonicalPath } catch (_: Exception) { source.absolutePath }
+            val srcParentCanonical = try { source.parentFile?.canonicalPath } catch (_: Exception) { source.parentFile?.absolutePath }
+
+            // Skip if already in target folder or trying to move a folder into itself/descendant
+            if (srcParentCanonical == destCanonical) continue
+            if (destCanonical == srcCanonical || destCanonical.startsWith(srcCanonical + File.separator)) continue
+
+            // Resolve unique destination name
+            val isDir = source.isDirectory
+            val baseName = if (isDir) source.name else source.nameWithoutExtension
+            val ext = if (isDir) "" else if (source.extension.isNotEmpty()) ".${source.extension}" else ""
+            var destFile = File(destDir, source.name)
+            var suffix = 1
+            while (destFile.exists()) {
+                destFile = File(destDir, "${baseName}_${suffix}${ext}")
+                suffix++
+            }
+
+            val moved = try {
+                if (source.renameTo(destFile)) {
+                    true
+                } else {
+                    val copied = source.copyRecursively(destFile, overwrite = false)
+                    if (copied) {
+                        source.deleteRecursively()
+                        true
+                    } else {
+                        destFile.deleteRecursively()
+                        false
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            }
+            if (moved) {
+                movedCount++
+            }
+        }
+        if (movedCount > 0) {
+            thumbnailLruCache.evictAll()
+        }
+        return movedCount
+    }
+
     fun deleteProjectFolder(context: Context, folder: File): Boolean {
         val roots = mutableListOf<File>()
         val publicRoot = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "AstralTyper/Project")
@@ -2942,6 +3015,141 @@ object ProjectManager {
             if (bottomRowIsZero) return true
         }
         return false
+    }
+
+    fun renderProjectToBitmap(context: Context, projectFile: File): Bitmap? {
+        val loadResult = loadProject(context, projectFile)
+        val data: ProjectData
+        val images: Map<String, Bitmap>
+        when (loadResult) {
+            is LoadResult.Success -> {
+                data = loadResult.projectData
+                images = loadResult.images
+            }
+            is LoadResult.MissingAssets -> {
+                data = loadResult.projectData
+                images = loadResult.images
+            }
+            else -> return null
+        }
+
+        val targetW = data.canvasWidth.coerceAtLeast(1)
+        val targetH = data.canvasHeight.coerceAtLeast(1)
+        try {
+            var pageBitmap: Bitmap? = null
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val hwBmp = renderPageToBitmapHardware(data, images, targetW, targetH, 1.0f)
+                if (hwBmp != null && !isBitmapBlankOrBlack(hwBmp) && !isBitmapCropped(hwBmp, data, images)) {
+                    pageBitmap = hwBmp
+                } else {
+                    hwBmp?.recycle()
+                }
+            }
+
+            if (pageBitmap == null) {
+                pageBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                val tempCanvas = android.graphics.Canvas(pageBitmap)
+                tempCanvas.drawColor(data.canvasColor)
+                if (images.containsKey("images/background.png")) {
+                    tempCanvas.drawBitmap(images["images/background.png"]!!, 0f, 0f, null)
+                }
+                val loadedLayers = mutableListOf<Layer>()
+                for (model in data.layers) {
+                    val layer = createLayerFromModel(model, images)
+                    if (layer != null) {
+                        loadedLayers.add(layer)
+                    }
+                }
+                drawLayers(tempCanvas, loadedLayers)
+            }
+            return pageBitmap
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return null
+        } finally {
+            images.values.forEach {
+                if (!it.isRecycled) it.recycle()
+            }
+        }
+    }
+
+    fun exportProjectToImage(
+        context: Context,
+        projectFile: File,
+        formatStr: String,
+        subFolderName: String? = null,
+        quality: Int = 100
+    ): Boolean {
+        val bitmap = renderProjectToBitmap(context, projectFile) ?: return false
+        val baseName = if (projectFile.isDirectory) projectFile.name else projectFile.nameWithoutExtension
+        val safeName = baseName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "export_${System.currentTimeMillis()}" }
+        val ext = formatStr.lowercase()
+        val filename = "$safeName.$ext"
+        val mimeType = when (formatStr.uppercase()) {
+            "JPG", "JPEG" -> "image/jpeg"
+            "WEBP" -> "image/webp"
+            else -> "image/png"
+        }
+        val compressFormat = when (formatStr.uppercase()) {
+            "JPG", "JPEG" -> Bitmap.CompressFormat.JPEG
+            "WEBP" -> if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP
+            else -> Bitmap.CompressFormat.PNG
+        }
+        val cleanSub = subFolderName?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.ifEmpty { null }
+        val relativeDir = if (cleanSub != null) {
+            "${Environment.DIRECTORY_PICTURES}/AstralTyper/$cleanSub"
+        } else {
+            "${Environment.DIRECTORY_PICTURES}/AstralTyper"
+        }
+
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val contentValues = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeType)
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, relativeDir)
+                }
+                val uri = context.contentResolver.insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    contentValues
+                )
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        bitmap.compress(compressFormat, quality, stream)
+                    } ?: false
+                } else {
+                    false
+                }
+            } else {
+                val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                val targetDir = if (cleanSub != null) {
+                    File(File(picturesDir, "AstralTyper"), cleanSub)
+                } else {
+                    File(picturesDir, "AstralTyper")
+                }
+                if (!targetDir.exists()) targetDir.mkdirs()
+                var target = File(targetDir, filename)
+                var copyIndex = 1
+                while (target.exists()) {
+                    target = File(targetDir, "$safeName (${copyIndex++}).$ext")
+                }
+                java.io.FileOutputStream(target).use { stream ->
+                    bitmap.compress(compressFormat, quality, stream)
+                }
+                android.media.MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(target.absolutePath),
+                    arrayOf(mimeType),
+                    null
+                )
+                true
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
     }
 
     fun exportFolderToPdf(context: Context, folder: File, outputFile: File, quality: Int = 80, onProgress: (Int, Int) -> Unit = {_,_ ->}): Boolean {

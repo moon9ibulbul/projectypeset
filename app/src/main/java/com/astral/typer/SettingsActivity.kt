@@ -413,6 +413,13 @@ class SettingsActivity : AppCompatActivity() {
         val btnExport = findViewById<Button>(R.id.btnExport)
         val btnImport = findViewById<Button>(R.id.btnImport)
         val btnDonate = findViewById<Button>(R.id.btnDonate)
+        val tvAppVersion = findViewById<TextView>(R.id.tvAppVersion)
+        val appVersionName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.7.4"
+        } catch (_: Exception) {
+            "1.7.4"
+        }
+        tvAppVersion.text = "v$appVersionName"
 
         // Model Views (LaMa)
         val tvModelStatus = findViewById<TextView>(R.id.tvModelStatus)
